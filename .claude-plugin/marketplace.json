@@ -1,0 +1,7 @@
+{
+  "name": "tawwar",
+  "owner": { "name": "Tawwar" },
+  "plugins": [
+    { "name": "tawwar-android", "source": "./", "description": "Build and test Android apps on your own device from Claude (beta)." }
+  ]
+}

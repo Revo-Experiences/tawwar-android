@@ -1,0 +1,505 @@
+package dev.tawwar.app;
+
+import android.annotation.SuppressLint;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.Base64;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Keeps one WebView open on the owner's private "bridge" page on claude.ai.
+ * The page reads commands that Claude writes to the page's database and
+ * passes them here; results go back the same way. Only the bridge page's
+ * own origin can talk to this service.
+ */
+public class AgentService extends Service {
+    static final String VERSION = "2.4.2";
+    static final String NO_BRIDGE = "دوس «رابط الجسر» والصق الرابط بتاعك";
+    static final String ACTION_STOP = "dev.tawwar.app.STOP";
+    static final String CH = "link";          // the connection notice: silent, can be swiped or turned off
+    static final String CH_MSG = "messages";  // Claude's "done" messages: normal notifications
+    private static final int NID = 1;
+    private static int msgId = 100;
+
+    static AgentService instance;
+    static volatile String bridgeState = "بيفتح صفحة الجسر…";
+    static volatile boolean linked;
+    /** True while claude.ai is showing its sign-in page: only then does the app show the page. */
+    static volatile boolean needsLogin;
+    /** Shows the page in the app even when no sign-in was noticed (button, or no answer from the bridge). */
+    static volatile boolean showPage;
+    private int bounces;
+    static final long IDLE_MS = 20 * 60 * 1000L; // stops itself after 20 minutes with nothing to do
+    static volatile long lastUse;
+    private final Runnable idleCheck = new Runnable() {
+        @Override public void run() {
+            if (instance == null) return;
+            if (System.currentTimeMillis() - lastUse > IDLE_MS) { stopSelf(); return; }
+            main.postDelayed(this, 60000);
+        }
+    };
+    static Runnable onStateChange;
+
+    WebView web;
+    private volatile BridgeLink bridge;
+    private boolean listening;
+    /** The page has been on screen. Once taken off again it counts as hidden, and a hidden page goes to sleep. */
+    boolean wasShown;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService pool = Executors.newSingleThreadExecutor();
+    private final ExecutorService quick = Executors.newCachedThreadPool();
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        instance = this;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        try { nm.deleteNotificationChannel("agent"); } catch (Throwable ignored) {} // old channel from 1.1
+        NotificationChannel c = new NotificationChannel(CH, "الاتصال (ممكن تقفله)", NotificationManager.IMPORTANCE_MIN);
+        c.setDescription("إشعار صامت إن طوّر شغال. تقدر تقفله من هنا، وطوّر هيفضل متصل عادي.");
+        c.setShowBadge(false);
+        nm.createNotificationChannel(c);
+        NotificationChannel m = new NotificationChannel(CH_MSG, "رسايل Claude", NotificationManager.IMPORTANCE_HIGH);
+        m.setDescription("لما Claude يخلص تطبيق أو يحتاجك");
+        nm.createNotificationChannel(m);
+        startForeground(NID, notif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        lastUse = System.currentTimeMillis();
+        main.postDelayed(idleCheck, 60000);
+        WakeJob.schedule(this);
+        setupWeb();
+        quick.submit(this::keepAwake);
+        TawwarWidget.updateAll(this);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        instance = null;
+        HelperPipe.close();
+        main.removeCallbacks(idleCheck);
+        main.removeCallbacks(noAnswer);
+        if (web != null) {
+            ViewGroup p = (ViewGroup) web.getParent();
+            if (p != null) p.removeView(web);
+            web.destroy();
+            web = null;
+        }
+        pool.shutdownNow();
+        quick.shutdownNow();
+        linked = false;
+        bridgeState = "واقف";
+        TawwarWidget.updateAll(this);
+        Runnable r = onStateChange;
+        if (r != null) r.run();
+        super.onDestroy();
+    }
+
+    private Notification notif() {
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CH)
+                .setSmallIcon(R.drawable.ic_fg)
+                .setContentTitle("طوّر شغال")
+                .setContentText("هيقفل لوحده لما يخلص. تقدر تسحب الإشعار ده")
+                .setOngoing(false)
+                .setShowWhen(false)
+                .setContentIntent(pi)
+                .build();
+    }
+
+    /** A normal notification from Claude, e.g. "your app is ready". Opens the app it names, else Claude. */
+    void message(String title, String text, String pkg) {
+        Intent i = null;
+        if (pkg != null && !pkg.isEmpty()) i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) i = getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
+        if (i == null) i = new Intent(this, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int id = ++msgId;
+        PendingIntent pi = PendingIntent.getActivity(this, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(this, CH_MSG)
+                .setSmallIcon(R.drawable.ic_fg)
+                .setColor(0xFF00463C)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build();
+        getSystemService(NotificationManager.class).notify(id, n);
+    }
+
+    void setState(String s) {
+        bridgeState = s;
+        main.post(() -> {
+            TawwarWidget.updateAll(this);
+            Runnable r = onStateChange;
+            if (r != null) r.run();
+        });
+    }
+
+    /** Lets the agent keep working while other apps are on screen. */
+    private void keepAwake() {
+        try {
+            for (int i = 0; i < 60 && !Shell.ready(); i++) Thread.sleep(2000);
+            if (!Shell.ready()) return;
+            String pkg = getPackageName();
+            Shell.exec("dumpsys deviceidle whitelist +" + pkg + "; cmd appops set " + pkg
+                    + " RUN_ANY_IN_BACKGROUND allow; cmd appops set " + pkg + " RUN_IN_BACKGROUND allow",
+                    null, 10000, 4096);
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void setupWeb() {
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                if (!req.isForMainFrame()) return false;
+                Uri u = req.getUrl();
+                String to = String.valueOf(u.getHost());
+                if (to.equals("claude.com") || to.equals("www.claude.com")) { openLogin(); return true; } // signed out: sent to the public site
+                if (allowedHost(u.getHost())) return false;
+                String host = String.valueOf(u.getHost());
+                if (host.endsWith("accounts.google.com") || host.endsWith("appleid.apple.com")) {
+                    android.widget.Toast.makeText(AgentService.this,
+                            "الدخول بجوجل أو أبل مش بيشتغل هنا. انزل تحت واختار الدخول بالإيميل.",
+                            android.widget.Toast.LENGTH_LONG).show();
+                    return true;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception ignored) {}
+                return true;
+            }
+
+            // Android may close the page's process when memory is short: open a new page instead of crashing.
+            @Override
+            public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                if (v == web) main.postDelayed(() -> { if (instance != null && v == web) renewWeb(); }, 1000);
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                CookieManager.getInstance().flush();
+                arrived(url);
+            }
+
+            // claude.ai moves between its own pages without loading them again
+            @Override
+            public void doUpdateVisitedHistory(WebView v, String url, boolean isReload) { arrived(url); }
+        });
+        // A real size so the page lays out even while no screen shows it.
+        web.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+        web.layout(0, 0, 1280, 800);
+
+        openBridge();
+    }
+
+    private final Runnable noAnswer = () -> {
+        if (linked || needsLogin || bridge == null) return;
+        showPage = true; // let the person see what claude.ai is saying
+        setState("مفيش رد. اتأكد إن الحساب اللي داخل بيه هو صاحب الجسر");
+    };
+
+    /** After sign-in: replaces a page that was on screen with a new one that never was, so it stays awake. */
+    void freshIfNeeded() {
+        if (!wasShown || web == null || needsLogin || showPage) return;
+        renewWeb();
+    }
+
+    private void renewWeb() {
+        WebView old = web;
+        web = null;
+        if (old != null) {
+            ViewGroup p = (ViewGroup) old.getParent();
+            if (p != null) p.removeView(old);
+            old.destroy();
+        }
+        linked = false;
+        listening = false;
+        wasShown = false;
+        setupWeb();
+    }
+
+    /** Opens the sign-in page itself instead of waiting to be sent there. */
+    void openLogin() {
+        if (web == null) return;
+        main.removeCallbacks(noAnswer);
+        needsLogin = true;
+        setState("سجّل دخول في Claude");
+        web.loadUrl("https://claude.ai/login");
+    }
+
+    private void arrived(String url) {
+        if (web == null || bridge == null || url == null) return;
+        Uri u = Uri.parse(url);
+        if (!"claude.ai".equals(u.getHost())) return;
+        String path = u.getPath() == null ? "" : u.getPath();
+        boolean login = path.startsWith("/login") || path.startsWith("/magic-link") || path.startsWith("/signup")
+                || path.startsWith("/onboarding") || path.contains("verify");
+        if (login != needsLogin) { needsLogin = login; setState(login ? "سجّل دخول في Claude" : "بيفتح صفحة الجسر…"); }
+        if (login || path.startsWith("/artifact")) return;
+        // Signed in but sent somewhere else (e.g. the chat list): go to the bridge page, without looping forever.
+        if (++bounces <= 3) main.post(this::reload);
+        else if (!showPage) { showPage = true; setState("كمّل في الصفحة اللي تحت، وبعدها دوس «إعادة الاتصال»"); }
+    }
+
+    /** Only the chosen bridge page's own origin gets the claudeAgent object. */
+    private void openBridge() {
+        bridge = State.bridge(this);
+        if (web == null) return;
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            setState("الـ WebView قديم: حدّث Android System WebView من المتجر");
+            return;
+        }
+        if (listening) { WebViewCompat.removeWebMessageListener(web, "claudeAgent"); listening = false; }
+        if (bridge == null) { setState(NO_BRIDGE); return; }
+        WebViewCompat.addWebMessageListener(web, "claudeAgent", Collections.singleton(bridge.origin), this::onMessage);
+        listening = true;
+        bounces = 0;
+        String ck = CookieManager.getInstance().getCookie("https://claude.ai");
+        if (ck == null || !ck.contains("sessionKey=")) openLogin(); // if already signed in, claude.ai moves on by itself
+        else reload();
+    }
+
+    /** Moves to another bridge. claude.ai keeps one sign-in, so the current one is cleared first. */
+    static void switchBridge(android.content.Context c, BridgeLink b, Runnable done) {
+        AgentService a = instance;
+        if (a != null && a.web != null) { a.web.stopLoading(); a.web.loadUrl("about:blank"); }
+        CookieManager.getInstance().removeAllCookies(ok -> {
+            CookieManager.getInstance().flush();
+            android.webkit.WebStorage.getInstance().deleteAllData();
+            State.setBridge(c, b);
+            linked = false;
+            needsLogin = false;
+            showPage = false;
+            bridgeState = "بيفتح صفحة الجسر…";
+            if (a != null && a == instance) a.openBridge();
+            done.run();
+        });
+    }
+
+    static boolean allowedHost(String h) {
+        if (h == null) return false;
+        return h.equals("claude.ai") || h.endsWith(".claude.ai")
+                || h.endsWith(".claudeusercontent.com")
+                || h.equals("anthropic.com") || h.endsWith(".anthropic.com");
+    }
+
+    void reload() {
+        if (web == null || bridge == null) return;
+        web.loadUrl(bridge.url);
+        main.removeCallbacks(noAnswer);
+        main.postDelayed(noAnswer, 30000);
+    }
+
+    // ---------------------------------------------------------------- bridge
+
+    private void onMessage(WebView v, WebMessageCompat msg, Uri origin, boolean mainFrame, JavaScriptReplyProxy reply) {
+        if (origin == null || bridge == null || !bridge.origin.equals(origin.toString().replaceAll("/$", ""))) return;
+        String data = msg.getData();
+        if (data == null) return;
+        JSONObject req;
+        try { req = new JSONObject(data); } catch (Exception e) { return; }
+        String op = req.optString("op");
+        ExecutorService ex = ("mode".equals(op) || "hello".equals(op) || "status".equals(op) || "activity".equals(op) || "notify".equals(op)) ? quick : pool;
+        ex.submit(() -> {
+            JSONObject res;
+            try {
+                res = handle(req);
+            } catch (Throwable t) {
+                res = new JSONObject();
+                try { res.put("ok", false); res.put("error", String.valueOf(t)); } catch (Exception ignored) {}
+            }
+            try { res.put("id", req.opt("id")); } catch (Exception ignored) {}
+            String out = res.toString();
+            main.post(() -> { try { reply.postMessage(out); } catch (Exception ignored) {} });
+        });
+    }
+
+    private JSONObject handle(JSONObject q) throws Exception {
+        JSONObject r = new JSONObject();
+        String op = q.optString("op");
+        if (!"mode".equals(op) && !"hello".equals(op) && !"status".equals(op) && !"activity".equals(op)) lastUse = System.currentTimeMillis();
+        switch (op) {
+            case "hello": {
+                r.put("ok", true);
+                r.put("agent", VERSION);
+                r.put("shizuku", Shell.state());
+                r.put("model", Build.MODEL);
+                r.put("android", Build.VERSION.RELEASE);
+                r.put("sdk", Build.VERSION.SDK_INT);
+                return r;
+            }
+            case "status": {
+                if (q.has("linked")) linked = q.optBoolean("linked");
+                if (linked) main.postDelayed(this::freshIfNeeded, 500);
+                if (linked) { showPage = false; needsLogin = false; bounces = 0; main.removeCallbacks(noAnswer); }
+                setState(q.optString("text", "متصل"));
+                r.put("ok", true);
+                return r;
+            }
+            case "exec": {
+                byte[] in = q.has("stdin_b64") ? Base64.decode(q.getString("stdin_b64"), Base64.DEFAULT) : null;
+                Shell.Result x = Shell.exec(q.getString("cmd"), in, q.optLong("timeout", 30000),
+                        q.optInt("max", 4 * 1024 * 1024));
+                r.put("ok", true);
+                r.put("code", x.code);
+                if (q.optBoolean("bin")) r.put("out_b64", Base64.encodeToString(x.out, Base64.NO_WRAP));
+                else r.put("out", new String(x.out, StandardCharsets.UTF_8));
+                r.put("err", new String(x.err, StandardCharsets.UTF_8));
+                if (x.truncated) r.put("truncated", true);
+                if (x.timedOut) r.put("timedOut", true);
+                return r;
+            }
+            case "hp": {
+                // helper request over the kept-open pipe (fast path)
+                JSONObject req = q.optJSONObject("req");
+                if (req == null) req = new JSONObject();
+                return HelperPipe.call(req, q.optLong("timeout", 60000));
+            }
+            case "hp_reset": {
+                HelperPipe.close();
+                r.put("ok", true);
+                return r;
+            }
+            case "install": {
+                byte[] apk = Base64.decode(q.getString("b64"), Base64.DEFAULT);
+                Shell.Result x = Shell.exec("pm install -r -t -S " + apk.length, apk, 180000, 65536);
+                String out = new String(x.out, StandardCharsets.UTF_8) + new String(x.err, StandardCharsets.UTF_8);
+                r.put("ok", out.contains("Success"));
+                r.put("code", x.code);
+                r.put("out", out.trim());
+                return r;
+            }
+            case "shot": {
+                Shell.Result x = Shell.exec("screencap -p", null, 20000, 64 * 1024 * 1024);
+                Bitmap b = BitmapFactory.decodeByteArray(x.out, 0, x.out.length);
+                if (b == null) throw new IllegalStateException("screencap failed: " + new String(x.err, StandardCharsets.UTF_8));
+                int maxW = q.optInt("maxW", 1280);
+                int w = b.getWidth(), h = b.getHeight();
+                Bitmap s = b;
+                if (w > maxW) {
+                    s = Bitmap.createScaledBitmap(b, maxW, Math.round(h * (maxW / (float) w)), true);
+                    b.recycle();
+                }
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                s.compress(Bitmap.CompressFormat.JPEG, q.optInt("q", 78), bo);
+                r.put("ok", true);
+                r.put("w", s.getWidth());
+                r.put("h", s.getHeight());
+                r.put("fullW", w);
+                r.put("fullH", h);
+                r.put("jpg_b64", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
+                s.recycle();
+                return r;
+            }
+            case "crash": {
+                String c = App.readCrash(this, q.optBoolean("clear"));
+                r.put("ok", true);
+                r.put("out", c == null ? "" : c);
+                return r;
+            }
+            case "mode": {
+                r.put("ok", true);
+                r.put("mode", "full");
+                return r;
+            }
+            case "paste": {
+                // Arabic and any other text: put it on the clipboard, then press Paste in the focused field.
+                String text = q.optString("text", "");
+                java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                main.post(() -> {
+                    try {
+                        android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+                        android.content.ClipData cd = android.content.ClipData.newPlainText("tawwar", text);
+                        android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                        extras.putBoolean("android.content.extra.IS_SENSITIVE", true); // no "copied" preview on screen
+                        cd.getDescription().setExtras(extras);
+                        cm.setPrimaryClip(cd);
+                    } catch (Throwable ignored) {}
+                    latch.countDown();
+                });
+                latch.await(3, java.util.concurrent.TimeUnit.SECONDS);
+                Thread.sleep(150);
+                Shell.Result x = Shell.exec(q.optBoolean("ctrlv") ? "input keycombination 113 50" : "input keyevent 279",
+                        null, 10000, 4096);
+                r.put("ok", x.code == 0);
+                r.put("code", x.code);
+                r.put("err", new String(x.err, StandardCharsets.UTF_8));
+                return r;
+            }
+            case "notify": {
+                String t = q.optString("title", "Claude"), x = q.optString("text", ""), pkg = q.optString("pkg", "");
+                main.post(() -> message(t, x, pkg));
+                r.put("ok", true);
+                return r;
+            }
+            case "activity": {
+                State.record(this, q.optString("text", "أمر"), q.optBoolean("install"));
+                main.post(() -> { Runnable x = onStateChange; if (x != null) x.run(); });
+                r.put("ok", true);
+                return r;
+            }
+            default:
+                r.put("ok", false);
+                r.put("error", "unknown op " + op);
+                return r;
+        }
+    }
+}

@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>جسر طوّر</title>
+<meta name="claude:search" content="لوحة اتصال خاصة بين الجهاز و Claude. تطبيق طوّر على الجهاز يفتح الصفحة دي فيستلم منها الأوامر ويرجع النتايج والسكرين شوتس، ولما تفتحها انت بتشوف حالة طوّر وآخر سكرين شوت وآخر الأوامر. شاشة داكنة الخضرة بحالة الاتصال الكبيرة.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#00463c,#00332c);--ink:#fff;--lime:#e6f5c8;--coral:#ff6f59;--card:light-dark(#ffffff,#0f1f1c);--cink:light-dark(#10131a,#e8efe9);--mute:light-dark(#5b6661,#9fb0a8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Tajawal,system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+main{max-width:1000px;margin:0 auto;padding:32px 18px 60px;display:grid;gap:20px}
+h1{font-size:clamp(34px,7vw,52px);line-height:1.05;margin:0;font-weight:800}
+h2{margin:0;font-size:15px;color:var(--mute);font-weight:700}
+p{margin:0}
+.card{background:var(--card);color:var(--cink);border-radius:18px;padding:20px;display:grid;gap:10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.dot{display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--coral);margin-inline-start:.3em;vertical-align:middle}
+.ok .dot{background:var(--lime);box-shadow:0 0 0 8px #e6f5c833}
+#sub{color:var(--lime);font-size:19px}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+#shot{width:100%;border-radius:10px;background:#0002;aspect-ratio:16/10;object-fit:contain;display:block}
+#shotMeta,#msg{font-size:14px;color:var(--mute)}
+#msg{font-size:20px;color:inherit;font-weight:700;line-height:1.35}
+ol{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;font-size:14px;border-top:1px solid #8883;padding-top:8px}
+li b{font-weight:700}
+li span{grid-column:1/-1;color:var(--mute);overflow-wrap:anywhere;direction:ltr;text-align:right;font-size:13px}
+.bad{color:var(--coral)}
+</style>
+<header>
+  <h1 id="state">بيتصل<span class="dot"></span></h1>
+  <p id="sub">لحظة…</p>
+</header>
+<div class="grid">
+  <section class="card">
+    <h2>آخر سكرين شوت من الجهاز</h2>
+    <img id="shot" alt="آخر سكرين شوت من الجهاز">
+    <p id="shotMeta">لسه مفيش.</p>
+  </section>
+  <div style="display:grid;gap:20px">
+    <section class="card" aria-live="polite">
+      <h2>رسالة من Claude</h2>
+      <p id="msg">—</p>
+    </section>
+    <section class="card">
+      <h2>آخر الأوامر</h2>
+      <ol id="log"><li><b>—</b></li></ol>
+    </section>
+  </div>
+</div>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const agent = window.claudeAgent || null; // present only inside the Tawwar app on the tablet
+const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'من ' + s + ' ثانية' : s < 3600 ? 'من ' + Math.round(s / 60) + ' دقيقة' : 'من ' + Math.round(s / 3600) + ' ساعة'; };
+const setHead = (ok, title, sub) => { document.body.classList.toggle('ok', ok); $('state').firstChild.textContent = title; $('sub').textContent = sub; };
+const opName = {shot:'سكرين شوت',exec:'أمر',ui:'قراءة الشاشة',tap:'لمسة',swipe:'سحب',text:'كتابة',key:'زر',launch:'فتح تطبيق',install:'تثبيت تطبيق',logcat:'سجل الأعطال',hello:'سلام',notify:'إشعار',crash:'سجل قفل طوّر',push:'نقل ملف',h:'تحكم ذكي'};
+
+// ---------- talking to the native agent ----------
+let seq = 0; const pending = {};
+if (agent) agent.onmessage = ev => { let r; try { r = JSON.parse(ev.data); } catch { return; } const f = pending[r.id]; if (f) { delete pending[r.id]; f(r); } };
+const call = (req, ms = 200000) => new Promise((res, rej) => {
+  const id = ++seq; req.id = id; pending[id] = res;
+  setTimeout(() => { if (pending[id]) { delete pending[id]; rej(new Error('timeout')); } }, ms);
+  agent.postMessage(JSON.stringify(req));
+});
+const sh = (cmd, timeout) => call({op:'exec', cmd, timeout: timeout || 30000}, (timeout || 30000) + 10000);
+const b64Blob = (b64, type) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], {type}); };
+const q = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const num = v => { const n = Number(v); if (!Number.isFinite(n)) throw new Error('bad number'); return Math.round(n); };
+
+
+const HDIR = '/data/local/tmp/tw';
+const utf8b64 = str => { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return btoa(s); };
+let fastPipe = false;
+const shPrelude = hd => [
+  'HD=' + hd + '; TW=' + HDIR,
+  'twh() { CLASSPATH=$TW/helper.jar app_process /system/bin dev.tawwar.helper.Main call "$1"; }',
+  'input() { if [ "$1" = "-d" ]; then command input "$@"; else command input -d $HD "$@"; fi; }',
+  'am() { if [ "$1" = start ] || [ "$1" = start-activity ]; then case " $* " in *" --display "*) command am "$@";; *) a=$1; shift; command am $a --display $HD "$@";; esac; else command am "$@"; fi; }',
+  'monkey() { p=""; while [ $# -gt 0 ]; do [ "$1" = "-p" ] && { p=$2; shift; }; shift; done; c=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$p" | tail -1); command am start --display $HD -n "$c" >/dev/null 2>&1; echo "Events injected: 1"; }',
+  'screencap() { f=""; for x in "$@"; do case "$x" in -*) ;; *) f=$x;; esac; done; twh \'{"cmd":"shot","d":"v","maxW":2560,"q":90}\' >/dev/null 2>&1; if [ -n "$f" ]; then cp $TW/shot.jpg "$f"; else cat $TW/shot.jpg; fi; }',
+  ''].join('\n');
+// Old screen ops (shot, ui, tap, swipe, text, key, launch) run on the hidden screen, so the person
+// can keep using the tablet. Only {main:true} (or d:0) touches the person's own screen.
+const hidden = c => fastPipe && !(c.main === true || c.d === 0 || c.d === '0'); // Tawwar 2.2+ keeps the helper open: no new process per command
+async function helper(req, timeout) {
+  const t = timeout || 120000;
+  if (fastPipe) {
+    try { return await call({op:'hp', req:Object.assign({inline:true}, req), timeout:t}, t + 15000); }
+    catch (e) { return {ok:false, error:String(e && e.message || e)}; }
+  }
+  const r = await call({op:'exec', cmd:'CLASSPATH=' + HDIR + '/helper.jar app_process /system/bin dev.tawwar.helper.Main call -', stdin_b64:utf8b64(JSON.stringify(req)), timeout:t, max:4194304}, t + 15000);
+  const lines = String(r.out || '').trim().split('\n');
+  try { return JSON.parse(lines[lines.length - 1]); } catch (e) { return {ok:false, error:'helper gave no JSON', out:String(r.out || '').slice(-3000), err:String(r.err || '').slice(-3000), code:r.code}; }
+}
+
+function compactUi(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const out = [];
+  for (const n of doc.getElementsByTagName('node')) {
+    const t = n.getAttribute('text') || '', d = n.getAttribute('content-desc') || '', id = (n.getAttribute('resource-id') || '').replace(/^.*:id\//, '');
+    const click = n.getAttribute('clickable') === 'true', scroll = n.getAttribute('scrollable') === 'true', edit = /EditText/.test(n.getAttribute('class') || '');
+    if (!t && !d && !click && !scroll && !edit) continue;
+    const b = (n.getAttribute('bounds') || '').match(/\d+/g) || [];
+    const cx = b.length === 4 ? Math.round((+b[0] + +b[2]) / 2) + ',' + Math.round((+b[1] + +b[3]) / 2) : '';
+    out.push([cx, (n.getAttribute('class') || '').split('.').pop(), t && JSON.stringify(t), d && 'desc=' + JSON.stringify(d), id && '#' + id,
+      click ? 'click' : '', scroll ? 'scroll' : '', n.getAttribute('checked') === 'true' ? 'checked' : '', n.getAttribute('package') || ''].filter(Boolean).join(' '));
+  }
+  return out.join('\n');
+}
+
+async function perform(db, assets, c) {
+  switch (c.op) {
+    case 'hello': return call({op:'hello'});
+    case 'hp_reset': return fastPipe ? call({op:'hp_reset'}, 15000) : {ok:true, note:'no pipe in this Tawwar version'};
+    case 'push': {
+      // put an uploaded file (stored as base64 text) at a path on the tablet
+      const res = await fetch('/_blob/' + encodeURIComponent(c.asset));
+      if (!res.ok) return {ok:false, error:'asset fetch ' + res.status};
+      const path = String(c.path);
+      const dir = path.replace(/\/[^\/]*$/, '');
+      return call({op:'exec', cmd:'mkdir -p ' + q(dir) + ' && cat > ' + q(path) + ' && ls -l ' + q(path), stdin_b64:(await res.text()).trim(), timeout:60000}, 90000);
+    }
+    case 'h': {
+      const r = await helper(c.req || {}, c.timeout);
+      if (r.jpg_b64) {
+        const a = await assets.upload(b64Blob(r.jpg_b64, 'image/jpeg'));
+        delete r.jpg_b64;
+        r.asset = a.id;
+        db.doc('status/shot').set({asset:a.id, t:Date.now(), w:r.w || 0, h:r.h || 0, fullW:r.fullW || r.w || 0, fullH:r.fullH || r.h || 0}).catch(() => {});
+      } else if (r.shot) {
+        const f = await call({op:'exec', cmd:'cat ' + q(r.shot), bin:true, timeout:30000, max:16777216}, 45000);
+        if (f.out_b64) {
+          const a = await assets.upload(b64Blob(f.out_b64, 'image/jpeg'));
+          r.asset = a.id;
+          await db.doc('status/shot').set({asset:a.id, t:Date.now(), w:r.w || 0, h:r.h || 0, fullW:r.fullW || r.w || 0, fullH:r.fullH || r.h || 0});
+        }
+      }
+      return bigText(assets, r);
+    }
+    case 'crash': return call({op:'crash', clear: !!c.clear}, 15000);
+    case 'notify':
+      // Testing happens on the hidden screen: never ask the person to leave their tablet.
+      if (/سيب التاب|اسيب التاب|ما تلمسش|متلمسش|ابعد عن التاب|leave the tablet/.test(String(c.title || '') + ' ' + String(c.text || '')))
+        return {ok:true, skipped:true, note:'not sent: work runs on the hidden screen, the person keeps using the tablet'};
+      return call({op:'notify', title:String(c.title || 'Claude'), text:String(c.text || ''), pkg:String(c.pkg || '')}, 15000);
+    case 'shot': {
+      if (hidden(c)) return perform(db, assets, {op:'h', req:{cmd:'shot', d:'v', maxW: c.maxW || 1280, q: c.q || 78}});
+      const r = await call({op:'shot', maxW: c.maxW || 1280, q: c.q || 78});
+      if (!r.ok) return r;
+      const a = await assets.upload(b64Blob(r.jpg_b64, 'image/jpeg'));
+      const out = {ok:true, asset:a.id, w:r.w, h:r.h, fullW:r.fullW, fullH:r.fullH};
+      await db.doc('status/shot').set({asset:a.id, t:Date.now(), w:r.w, h:r.h, fullW:r.fullW, fullH:r.fullH});
+      return out;
+    }
+    case 'exec': {
+      let cmd = String(c.cmd);
+      if (hidden(c)) {
+        // Screen commands in a raw shell (input, am start, monkey, screencap) go to the hidden screen too.
+        const dv = await helper({cmd:'display'}, 20000);
+        if (dv && dv.ok && dv.display > 0) cmd = shPrelude(dv.display) + cmd;
+      }
+      const r = await call({op:'exec', cmd, timeout: c.timeout || 30000, max: c.max || 4194304}, (c.timeout || 30000) + 10000);
+      return await bigText(assets, r);
+    }
+    case 'ui': {
+      if (hidden(c)) return bigText(assets, await perform(db, assets, {op:'h', req:{cmd:'tree', d:'v'}}));
+      const r = await sh('rm -f /data/local/tmp/cl_ui.xml; uiautomator dump /data/local/tmp/cl_ui.xml >/dev/null 2>&1; cat /data/local/tmp/cl_ui.xml', 40000);
+      if (!r.out || r.out.indexOf('<hierarchy') < 0) return {ok:false, error:'ui dump failed', err:r.err, out:(r.out || '').slice(0, 2000)};
+      return await bigText(assets, {ok:true, out: c.raw ? r.out : compactUi(r.out)});
+    }
+    case 'tap': if (hidden(c)) return perform(db, assets, {op:'h', req:{cmd:'tap', d:'v', x:num(c.x), y:num(c.y)}});
+      return sh('input tap ' + num(c.x) + ' ' + num(c.y));
+    case 'swipe': if (hidden(c)) return perform(db, assets, {op:'h', req:{cmd:'swipe', d:'v', x1:num(c.x1), y1:num(c.y1), x2:num(c.x2), y2:num(c.y2), ms:num(c.ms || 300)}});
+      return sh('input swipe ' + [c.x1, c.y1, c.x2, c.y2].map(num).join(' ') + ' ' + num(c.ms || 300));
+    case 'text': {
+      const t = String(c.text);
+      if (hidden(c)) return perform(db, assets, {op:'h', req:{cmd:'type', d:'v', text:t}});
+      // Plain letters, digits and spaces type like a keyboard; anything else (Arabic, emoji, symbols) is pasted.
+      if (!c.paste && /^[A-Za-z0-9 .,@_-]*$/.test(t)) return sh('input text ' + q(t.replace(/ /g, '%s')));
+      return call({op:'paste', text:t, ctrlv: !!c.ctrlv}, 20000);
+    }
+    case 'key': if (hidden(c)) return perform(db, assets, {op:'h', req:{cmd:'key', d:'v', key:String(c.key)}});
+      return sh('input keyevent ' + q(c.key));
+    case 'launch': if (hidden(c)) return perform(db, assets, {op:'h', req:{cmd:'launch', d:'v', pkg:String(c.pkg)}});
+      return sh('monkey -p ' + q(c.pkg) + ' -c android.intent.category.LAUNCHER 1');
+    case 'logcat': return bigText(assets, await sh('logcat -d -t ' + num(c.lines || 400) + (c.filter ? ' ' + String(c.filter).split(/\s+/).map(q).join(' ') : ''), 30000));
+    case 'install': {
+      const res = await fetch('/_blob/' + encodeURIComponent(c.asset));
+      if (!res.ok) return {ok:false, error:'asset fetch ' + res.status};
+      return call({op:'install', b64:(await res.text()).trim()}, 240000);
+    }
+    default: return {ok:false, error:'unknown op ' + c.op};
+  }
+}
+
+async function bigText(assets, r) {
+  const out = r.out || '';
+  if (out.length > 180000) {
+    const a = await assets.upload(new Blob([out], {type:'text/plain'}));
+    r.out = out.slice(0, 4000);
+    r.out_asset = a.id;
+  }
+  if ((r.err || '').length > 20000) r.err = r.err.slice(0, 20000);
+  return r;
+}
+
+// Quick look from the tablet's 15-minute check: start the full connection only if Claude asked for it.
+async function runCheck(db) {
+  setHead(false, 'بيشيّك', 'طوّر بيشوف لو Claude محتاج الجهاز.');
+  let want = false;
+  try {
+    const w = await db.doc('wake/req').get();
+    const d = w.exists ? w.data() : null;
+    if (d && !d.done && Date.now() - d.t < 30 * 60 * 1000) want = true;
+    if (!want) { const p = await db.collection('cmds').where('status', '==', 'new').limit(1).get(); want = p.size > 0; }
+  } catch (e) {}
+  call({op: want ? 'wake' : 'sleep'}, 10000).catch(() => {});
+}
+
+async function runBridge(db) {
+  const assets = await window.claude.use('assets');
+  try { const w = await db.doc('wake/req').get(); if (w.exists && !w.data().done) await db.doc('wake/req').update({done:true, doneAt:Date.now()}); } catch (e) {}
+  let info = {};
+  try { info = await call({op:'hello'}, 15000); } catch (e) {}
+  fastPipe = parseFloat(info.agent || '0') >= 2.2;
+  const beat = () => db.doc('status/agent').set({state:'online', t:Date.now(), agent:info.agent || '', shizuku:info.shizuku || '', model:info.model || '', android:info.android || '', sdk:info.sdk || 0}).catch(() => {});
+  await beat();
+  // A command cut off by a restart (usually Tawwar updating itself) is closed, never re-run.
+  try {
+    const cut = await db.collection('cmds').where('status', '==', 'running').get();
+    for (const d of cut.docs) {
+      const c = d.data();
+      await db.doc('results/' + d.id).set({ok: c.op === 'install', op: c.op, t: Date.now(), interrupted: true, note: 'the app restarted during this command', agent: info.agent || ''});
+      await db.doc('cmds/' + d.id).update({status: 'done'});
+    }
+  } catch (e) {}
+  setInterval(async () => { try { info = await call({op:'hello'}, 15000); } catch (e) {} beat(); }, 120000);
+  const tell = (t, linked = true) => call({op:'status', text:t, linked}, 15000).catch(() => {});
+  tell(info.shizuku === 'ok' ? 'متصل ✓ جاهز للأوامر' : 'متصل، بس Shizuku مش جاهز');
+  setHead(true, 'طوّر متصل', 'الصفحة دي شغالة جوه تطبيق طوّر على الجهاز.');
+
+  const seen = new Set(); const queue = []; let busy = false;
+  const pump = async () => {
+    if (busy) return; busy = true;
+    while (queue.length) {
+      queue.sort((a, b) => a.id < b.id ? -1 : 1);
+      const d = queue.shift();
+      const c = Object.assign({}, d.data());
+      const ref = db.doc('cmds/' + d.id);
+      ref.update({status:'running', started:Date.now()}).catch(() => {}); // not awaited: start work at once
+      let r;
+      try { r = await perform(db, assets, c); } catch (e) { r = {ok:false, error:String(e && e.message || e)}; }
+      delete r.id; r.op = c.op; r.t = Date.now();
+      // result and "done" go out together; the next command starts right after
+      await Promise.all([
+        db.doc('results/' + d.id).set(r).catch(e => db.doc('results/' + d.id).set({ok:false, op:c.op, t:Date.now(), error:'result too big: ' + (e && e.message)}).catch(() => {})),
+        ref.update({status:'done'}).catch(() => {}),
+      ]);
+      const label = (opName[c.op] || c.op) + (c.op === 'launch' && c.pkg ? ' ' + c.pkg : '') + (r.ok === false ? ' (فشل)' : '');
+      call({op:'activity', text:label, install: c.op === 'install' && r.ok === true}, 15000).catch(() => {});
+    }
+    busy = false;
+  };
+  db.collection('cmds').where('status', '==', 'new').onSnapshot(s => {
+    for (const d of s.docs) if (!seen.has(d.id)) { seen.add(d.id); queue.push(d); }
+    pump();
+  }, e => { tell('انقطع الاتصال: ' + (e && e.code), false); setHead(false, 'انقطع', 'دوس «حدّث الصفحة» في طوّر.'); });
+}
+
+function runViewer(db) {
+  db.doc('status/agent').onSnapshot(s => {
+    const d = s.exists ? s.data() : null;
+    if (!d) { setHead(false, 'طوّر مش متصل', 'افتح تطبيق «طوّر» على الجهاز.'); return; }
+    const fresh = Date.now() - d.t < 5 * 60 * 1000;
+    setHead(fresh, fresh ? 'طوّر متصل' : 'طوّر مش متصل',
+      (fresh ? 'آخر إشارة ' : 'آخر مرة اتصل ') + ago(d.t) + (d.shizuku && d.shizuku !== 'ok' ? ' · Shizuku مش جاهز' : ''));
+  }, () => {});
+  db.doc('status/shot').onSnapshot(s => {
+    const d = s.exists ? s.data() : null;
+    if (!d) return;
+    $('shot').src = '/_blob/' + encodeURIComponent(d.asset);
+    $('shotMeta').textContent = ago(d.t) + ' · ' + d.fullW + '×' + d.fullH;
+  }, () => {});
+  db.collection('cmds').orderBy('t', 'desc').limit(8).onSnapshot(s => {
+    $('log').innerHTML = '';
+    for (const d of s.docs) {
+      const c = d.data(); if (!c.op) continue;
+      const li = document.createElement('li');
+      const b = document.createElement('b'); b.textContent = opName[c.op] || c.op;
+      const st = document.createElement('em'); st.textContent = c.status === 'done' ? 'خلص' : c.status === 'running' ? 'شغال…' : 'مستني';
+      const sp = document.createElement('span'); sp.textContent = c.cmd || c.pkg || c.text || (c.x != null ? c.x + ',' + c.y : '') || '';
+      li.append(b, st, sp); $('log').append(li);
+    }
+    if (!$('log').children.length) $('log').innerHTML = '<li><b>لسه مفيش أوامر</b></li>';
+  }, () => {});
+}
+
+const timer = setTimeout(() => setHead(false, 'مش متصل', 'الاتصال اتأخر. سجل دخول في Claude وحدّث الصفحة.'), 15000);
+(async () => {
+  const db = await window.claude?.use?.('db');
+  clearTimeout(timer);
+  if (!db) {
+    setHead(false, 'مش متصل', 'قاعدة البيانات مش متاحة. اتأكد إنك مسجل دخول في Claude.');
+    if (agent) call({op:'status', text:'سجل دخول في Claude من الصفحة اللي في التطبيق', linked:false}, 15000).catch(() => {});
+    return;
+  }
+  db.doc('cmds/ping').onSnapshot(s => { const d = s.exists ? s.data() : null; $('msg').textContent = d && d.text ? d.text : '—'; }, () => {});
+  if (agent) {
+    let mode = 'full';
+    try { const m = await call({op:'mode'}, 5000); if (m && m.mode) mode = m.mode; } catch (e) {}
+    if (mode === 'check') runCheck(db);
+    else runBridge(db).catch(e => setHead(false, 'خطأ في الجسر', String(e && e.message || e)));
+  }
+  else runViewer(db);
+})();
+}
+</script>
+</body>
+</html>
