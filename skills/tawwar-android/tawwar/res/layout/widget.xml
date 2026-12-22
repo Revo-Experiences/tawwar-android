@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w_root"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="horizontal" android:layoutDirection="rtl" android:gravity="center_vertical"
+    android:orientation="horizontal" android:layoutDirection="locale" android:gravity="center_vertical"
     android:background="@drawable/w_bg" android:paddingStart="12dp" android:paddingEnd="10dp"
     android:paddingTop="8dp" android:paddingBottom="8dp">
 
@@ -12,22 +12,22 @@
 
     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
         android:layout_marginStart="8dp" android:orientation="vertical">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="طوّر" android:textColor="#CCE6F5C8" android:textSize="12sp"
-            android:includeFontPadding="false" android:textDirection="rtl" />
+        <TextView android:id="@+id/w_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/app_name" android:textColor="#CCE6F5C8" android:textSize="12sp"
+            android:includeFontPadding="false" android:textDirection="firstStrong" />
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="3dp">
             <ImageView android:id="@+id/w_dot" android:layout_width="9dp" android:layout_height="9dp"
                 android:src="@drawable/dot_off" />
             <TextView android:id="@+id/w_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="6dp" android:text="واقف" android:textColor="#FFFFFF"
+                android:layout_marginStart="6dp" android:text="" android:textColor="#FFFFFF"
                 android:textSize="16sp" android:textStyle="bold" android:maxLines="1"
-                android:includeFontPadding="false" android:textDirection="rtl" />
+                android:includeFontPadding="false" android:textDirection="firstStrong" />
         </LinearLayout>
     </LinearLayout>
 
     <TextView android:id="@+id/w_toggle" android:layout_width="wrap_content" android:layout_height="34dp"
         android:background="@drawable/w_btn_lime" android:gravity="center" android:paddingStart="14dp"
-        android:paddingEnd="14dp" android:text="شغّل" android:textColor="#00463C" android:textSize="14sp"
+        android:paddingEnd="14dp" android:text="" android:textColor="#00463C" android:textSize="14sp"
         android:textStyle="bold" />
 </LinearLayout>

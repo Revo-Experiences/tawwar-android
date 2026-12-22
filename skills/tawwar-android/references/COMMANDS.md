@@ -41,7 +41,7 @@ Use the artifact db tools with the bridge's slug.
 ## Problems
 - The tree shows only one `WebView`: the app draws its screen as a web page and hides its elements. Use `shot` and `tap` with coordinates.
 - `$(( ))` in `exec` may be 32-bit: do not do sums on ms timestamps there.
-- Commands stay `new` and `status/agent.t` stops: ask the user once to tap «وقّف» then «شغّل» in Tawwar.
+- Commands stay `new` and `status/agent.t` stops: Tawwar notices within about 5 minutes and reconnects by itself. If it does not, ask the user once to tap «إعادة الاتصال» ("Reconnect").
 - `shizuku: not_running`: ask the user once to start Shizuku.
 - App says «مفيش رد»: the signed-in account does not own that bridge.
 - `helper did not start`: `exec cat /data/local/tmp/tw/helper.log`. Some makers restrict hidden displays; if it can't be created, tell the user and ask before using their screen.

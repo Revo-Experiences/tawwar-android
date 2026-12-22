@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">طوّر</string>
+    <string name="a11y_name">طوّر (قراءة صفحات المتصفح)</string>
+    <string name="w_desc">حالة طوّر وزرار تشغيل</string>
+    <string name="a11y_desc">يسمح لـ Claude يقرا عناصر الصفحات في المتصفح بأسمائها وهو بيجرّب على الجهاز. مش بيجمع ولا يبعت أي حاجة لوحده.</string>
+</resources>

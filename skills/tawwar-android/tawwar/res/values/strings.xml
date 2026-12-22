@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="w_desc">حالة طوّر وزرار تشغيل</string>
-    <string name="a11y_desc">يسمح لـ Claude يقرا عناصر الصفحات في المتصفح بأسمائها وهو بيجرّب على الجهاز. مش بيجمع ولا يبعت أي حاجة لوحده.</string>
+    <string name="app_name">Tawwar</string>
+    <string name="a11y_name">Tawwar (reads browser pages)</string>
+    <string name="w_desc">Tawwar\'s state and an on/off button</string>
+    <string name="a11y_desc">Lets Claude read page elements in the browser by name while it tests on this device. It collects and sends nothing by itself.</string>
 </resources>

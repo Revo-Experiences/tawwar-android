@@ -37,12 +37,13 @@ final class State {
     static String lastLine(Context c) {
         SharedPreferences sp = p(c);
         String a = sp.getString("last", null);
-        if (a == null) return "لسه Claude ما عملش حاجة";
-        return "آخر حاجة: " + a + " · " + ago(sp.getLong("lastT", 0));
+        if (a == null) return L.s("لسه Claude ما عملش حاجة");
+        return L.s("آخر حاجة: ") + L.now(a) + " · " + ago(sp.getLong("lastT", 0));
     }
 
     static String ago(long t) {
         long s = Math.max(0, (System.currentTimeMillis() - t) / 1000);
+        if (L.en) return s < 60 ? "just now" : s < 3600 ? s / 60 + " min ago" : s < 86400 ? s / 3600 + " h ago" : s / 86400 + " d ago";
         if (s < 60) return "دلوقتي";
         if (s < 3600) return "من " + (s / 60) + " دقيقة";
         if (s < 86400) return "من " + (s / 3600) + " ساعة";

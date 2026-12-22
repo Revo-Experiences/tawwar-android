@@ -107,7 +107,7 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setLayoutDirection(L.dir());
         root.setPadding(dp(24), dp(22), dp(24), dp(24));
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setBackgroundColor(GREEN);
@@ -138,10 +138,10 @@ public class MainActivity extends Activity {
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = text("طوّر", 28, Color.WHITE, true);
+        TextView name = text(L.s("طوّر"), 28, Color.WHITE, true);
         name.setIncludeFontPadding(false);
         titles.addView(name);
-        TextView tag = text("Claude بيبرمج ويجرّب على جهازك", 14, LIME, false);
+        TextView tag = text(L.s("Claude بيبرمج ويجرّب على جهازك"), 14, LIME, false);
         tag.setIncludeFontPadding(false);
         tag.setPadding(0, dp(6), 0, 0);
         titles.addView(tag);
@@ -155,9 +155,10 @@ public class MainActivity extends Activity {
 
         // Status tiles
         LinearLayout cards = new LinearLayout(this);
+        cards.setBaselineAligned(false);
         cShizuku = new Card("Shizuku");
-        cLink = new Card("الاتصال بـ Claude");
-        cToday = new Card("النهاردة");
+        cLink = new Card(L.s("الاتصال بـ Claude"));
+        cToday = new Card(L.s("النهاردة"));
         Card[] all = {cShizuku, cLink, cToday};
         for (int i = 0; i < all.length; i++) {
             cards.addView(all[i].box);
@@ -196,20 +197,21 @@ public class MainActivity extends Activity {
         root.addView(calm, spaced(18));
 
         // Tools
-        TextView toolsLabel = text("أدوات", 13, LIME, true);
+        TextView toolsLabel = text(L.s("أدوات"), 13, LIME, true);
         root.addView(toolsLabel, spaced(30));
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
+        row.setBaselineAligned(false); // Arabic and Latin letters sit on different lines
         fixBtn = button("", LIME, GREEN);
-        Button widgetBtn = button("ضيف الويدجت", 0x26FFFFFF, Color.WHITE);
-        Button reload = button("إعادة الاتصال", 0x26FFFFFF, Color.WHITE);
-        Button hideBtn = button("اخفي إشعار الاتصال", 0x26FFFFFF, Color.WHITE);
-        Button bridgeBtn = button("رابط الجسر", 0x26FFFFFF, Color.WHITE);
+        Button widgetBtn = button(L.s("ضيف الويدجت"), 0x26FFFFFF, Color.WHITE);
+        Button reload = button(L.s("إعادة الاتصال"), 0x26FFFFFF, Color.WHITE);
+        Button hideBtn = button(L.s("اخفي إشعار الاتصال"), 0x26FFFFFF, Color.WHITE);
+        Button bridgeBtn = button(L.s("رابط الجسر"), 0x26FFFFFF, Color.WHITE);
         bridgeBtn.setOnClickListener(v -> askBridge());
         row.addView(fixBtn);
         row.addView(bridgeBtn);
-        Button loginBtn = button("صفحة الدخول", 0x26FFFFFF, Color.WHITE);
+        Button loginBtn = button(L.s("صفحة الدخول"), 0x26FFFFFF, Color.WHITE);
         loginBtn.setOnClickListener(v -> {
             AgentService a = AgentService.instance;
             if (State.bridge(this) == null) { askBridge(); return; }
@@ -223,6 +225,9 @@ public class MainActivity extends Activity {
         row.addView(widgetBtn);
         row.addView(reload);
         row.addView(hideBtn);
+        Button langBtn = button(L.en ? "العربية" : "English", 0x26FFFFFF, Color.WHITE);
+        langBtn.setOnClickListener(v -> { L.set(this, !L.en); TawwarWidget.updateAll(this); recreate(); });
+        row.addView(langBtn);
         hs.addView(row);
         root.addView(hs, spaced(12));
 
@@ -230,14 +235,14 @@ public class MainActivity extends Activity {
         linkRow = new LinearLayout(this);
         linkRow.setGravity(Gravity.CENTER_VERTICAL);
         EditText link = new EditText(this);
-        link.setHint("لو جالك رابط دخول Claude على الإيميل، الصقه هنا");
+        link.setHint(L.s("لو جالك رابط دخول Claude على الإيميل، الصقه هنا"));
         link.setHintTextColor(0x88FFFFFF);
         link.setTextColor(Color.WHITE);
         link.setTextSize(14);
         link.setSingleLine(true);
         link.setBackground(round(CARD, 14));
         link.setPadding(dp(14), dp(10), dp(14), dp(10));
-        Button openLink = button("افتح الرابط", 0x26FFFFFF, Color.WHITE);
+        Button openLink = button(L.s("افتح الرابط"), 0x26FFFFFF, Color.WHITE);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         llp.setMarginEnd(dp(8));
         linkRow.addView(link, llp);
@@ -263,13 +268,13 @@ public class MainActivity extends Activity {
             }
             h.postDelayed(this::refresh, 300);
         });
-        reload.setOnClickListener(v -> { if (AgentService.instance != null) AgentService.instance.reload(); });
+        reload.setOnClickListener(v -> { if (AgentService.instance != null) AgentService.instance.reconnectNow(); else startAgent(); });
         widgetBtn.setOnClickListener(v -> {
             AppWidgetManager m = getSystemService(AppWidgetManager.class);
             if (m != null && m.isRequestPinAppWidgetSupported()) {
                 m.requestPinAppWidget(new ComponentName(this, TawwarWidget.class), null, null);
             } else {
-                Toast.makeText(this, "دوس مطوّل على الشاشة الرئيسية ← Widgets ← طوّر", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, L.s("دوس مطوّل على الشاشة الرئيسية ← Widgets ← طوّر"), Toast.LENGTH_LONG).show();
             }
         });
         openLink.setOnClickListener(v -> {
@@ -280,7 +285,7 @@ public class MainActivity extends Activity {
                 a.web.loadUrl(s);
                 link.setText("");
             } else {
-                link.setError("رابط claude.ai بس");
+                link.setError(L.s("رابط claude.ai بس"));
             }
         });
         fixBtn.setOnClickListener(v -> fixShizuku());
@@ -290,7 +295,7 @@ public class MainActivity extends Activity {
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
                     .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, AgentService.CH);
             try { startActivity(i); } catch (Exception e) {
-                Toast.makeText(this, "اسحب الإشعار لجنب عشان تشيله", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, L.s("اسحب الإشعار لجنب عشان تشيله"), Toast.LENGTH_LONG).show();
             }
         });
 
@@ -305,9 +310,9 @@ public class MainActivity extends Activity {
         String crash = App.readCrash(this, false);
         if (crash != null) {
             new android.app.AlertDialog.Builder(this)
-                    .setTitle("طوّر قفل المرة اللي فاتت")
-                    .setMessage("السبب اتسجّل، وClaude يقدر يقراه أول ما يتصل.\n\n" + crash.substring(0, Math.min(1200, crash.length())))
-                    .setPositiveButton("تمام", null)
+                    .setTitle(L.s("طوّر قفل المرة اللي فاتت"))
+                    .setMessage(L.s("السبب اتسجّل، وClaude يقدر يقراه أول ما يتصل.\n\n") + crash.substring(0, Math.min(1200, crash.length())))
+                    .setPositiveButton(L.s("تمام"), null)
                     .show();
         }
         WakeJob.schedule(this);
@@ -384,11 +389,11 @@ public class MainActivity extends Activity {
     private void askBridge() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        box.setLayoutDirection(L.dir());
         box.setPadding(dp(24), dp(8), dp(24), 0);
         TextView note = new TextView(this);
-        note.setText("الصق رابط جسر عملته من حسابك انت بس. صاحب الجسر يقدر يتحكم في الجهاز كله، فما تحطش رابط من حد تاني.\n\nبعدها هتسجّل دخول بنفس الحساب صاحب الجسر.");
-        note.setTextDirection(View.TEXT_DIRECTION_RTL);
+        note.setText(L.s("الصق رابط جسر عملته من حسابك انت بس. صاحب الجسر يقدر يتحكم في الجهاز كله، فما تحطش رابط من حد تاني.\n\nبعدها هتسجّل دخول بنفس الحساب صاحب الجسر."));
+        note.setTextDirection(L.textDir());
         box.addView(note);
         EditText in = new EditText(this);
         in.setHint("https://claude.ai/artifact/…");
@@ -401,18 +406,18 @@ public class MainActivity extends Activity {
             boolean now = cur != null && u.equals(cur.url);
             Button b = new Button(this);
             b.setAllCaps(false);
-            b.setText((now ? "الحالي: " : "استخدمته قبل كده: ") + "…" + u.substring(Math.max(0, u.length() - 6)));
+            b.setText((now ? L.s("الحالي: ") : L.s("استخدمته قبل كده: ")) + "…" + u.substring(Math.max(0, u.length() - 6)));
             b.setOnClickListener(v -> in.setText(u));
             box.addView(b, spaced(4));
         }
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(box);
         android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
-                .setTitle("رابط الجسر").setView(sv)
-                .setPositiveButton("اربط", null).setNegativeButton("إلغاء", null).create();
+                .setTitle(L.s("رابط الجسر")).setView(sv)
+                .setPositiveButton(L.s("اربط"), null).setNegativeButton(L.s("إلغاء"), null).create();
         d.setOnShowListener(x -> d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             BridgeLink b = BridgeLink.parse(in.getText().toString());
-            if (b == null) { in.setError("ده مش رابط أرتيفاكت من claude.ai"); return; }
+            if (b == null) { in.setError(L.s("ده مش رابط أرتيفاكت من claude.ai")); return; }
             d.dismiss();
             AgentService.switchBridge(getApplicationContext(), b, () -> {
                 State.setWantOn(getApplicationContext(), true);
@@ -471,43 +476,45 @@ public class MainActivity extends Activity {
         boolean installed = isInstalled(Shell.SHIZUKU_PKG);
         switch (st) {
             case "ok":
-                cShizuku.set(OK, "جاهز", "Claude يقدر ياخد سكرين شوت ويدوس ويثبّت");
+                cShizuku.set(OK, L.s("جاهز"), L.s("Claude يقدر ياخد سكرين شوت ويدوس ويثبّت"));
                 fixBtn.setVisibility(View.GONE);
                 break;
             case "no_permission":
-                cShizuku.set(WAIT, "محتاج إذن", "دوس «اسمح لـ Claude» واختار Allow all the time");
-                fixBtn.setText("اسمح لـ Claude");
+                cShizuku.set(WAIT, L.s("محتاج إذن"), L.s("دوس «اسمح لـ Claude» واختار Allow all the time"));
+                fixBtn.setText(L.s("اسمح لـ Claude"));
                 fixBtn.setVisibility(View.VISIBLE);
                 break;
             case "too_old":
-                cShizuku.set(CORAL, "نسخة قديمة", "حدّث Shizuku من المتجر");
-                fixBtn.setText("حدّث Shizuku");
+                cShizuku.set(CORAL, L.s("نسخة قديمة"), L.s("حدّث Shizuku من المتجر"));
+                fixBtn.setText(L.s("حدّث Shizuku"));
                 fixBtn.setVisibility(View.VISIBLE);
                 break;
             default:
                 if (installed) {
-                    cShizuku.set(CORAL, "واقف", "افتح Shizuku ودوس Start");
-                    fixBtn.setText("افتح Shizuku");
+                    cShizuku.set(CORAL, L.s("واقف"), L.s("افتح Shizuku ودوس Start"));
+                    fixBtn.setText(L.s("افتح Shizuku"));
                 } else {
-                    cShizuku.set(CORAL, "مش متثبت", "ثبّته من Google Play، مجاني");
-                    fixBtn.setText("ثبّت Shizuku");
+                    cShizuku.set(CORAL, L.s("مش متثبت"), L.s("ثبّته من Google Play، مجاني"));
+                    fixBtn.setText(L.s("ثبّت Shizuku"));
                 }
                 fixBtn.setVisibility(View.VISIBLE);
         }
         boolean on = AgentService.instance != null;
-        if (!on) { calmTitle.setText("طوّر مقفول"); calmBody.setText("دوس «شغّل» لما تحب Claude يشتغل على الجهاز."); }
-        else if (State.bridge(this) == null) { calmTitle.setText("محتاج رابط الجسر"); calmBody.setText("اطلب من Claude يعمل لك «جسر طوّر»، وبعدها دوس «رابط الجسر» والصقه."); }
-        else if (!"ok".equals(st)) { calmTitle.setText("محتاج Shizuku"); calmBody.setText("شغّل Shizuku الأول، وبعدها Claude يقدر يتحكم في الجهاز."); }
-        else if (AgentService.linked) { calmTitle.setText("جاهز"); calmBody.setText("قول لـ Claude في المحادثة عايز تطوّر إيه.\nهيبني ويجرّب هنا، ويبعت لك إشعار لما يخلص."); }
-        else { calmTitle.setText("بيتصل…"); calmBody.setText("ثواني وClaude هيكون متصل بالجهاز."); }
-        if (!on) cLink.set(0x66FFFFFF, "مقفول", "دوس «شغّل» لما تحب Claude يشتغل على الجهاز");
-        else if (AgentService.linked) cLink.set(OK, "متصل", "بيقفل لوحده لو فضل ٢٠ دقيقة من غير شغل");
-        else cLink.set(WAIT, "بيتصل…", AgentService.bridgeState);
-        toggleBtn.setText(on ? "وقّف" : "شغّل");
+        if (!on) { calmTitle.setText(L.s("طوّر مقفول")); calmBody.setText(L.s("دوس «شغّل» لما تحب Claude يشتغل على الجهاز.")); }
+        else if (State.bridge(this) == null) { calmTitle.setText(L.s("محتاج رابط الجسر")); calmBody.setText(L.s("اطلب من Claude يعمل لك «جسر طوّر»، وبعدها دوس «رابط الجسر» والصقه.")); }
+        else if (!"ok".equals(st)) { calmTitle.setText(L.s("محتاج Shizuku")); calmBody.setText(L.s("شغّل Shizuku الأول، وبعدها Claude يقدر يتحكم في الجهاز.")); }
+        else if (AgentService.linked) { calmTitle.setText(L.s("جاهز")); calmBody.setText(L.s("قول لـ Claude في المحادثة عايز تطوّر إيه.\nهيبني ويجرّب هنا، ويبعت لك إشعار لما يخلص.")); }
+        else if (AgentService.dropped) { calmTitle.setText(L.s("الاتصال فصل")); calmBody.setText(L.now(AgentService.bridgeState)); }
+        else { calmTitle.setText(L.s("بيتصل…")); calmBody.setText(L.s("ثواني وClaude هيكون متصل بالجهاز.")); }
+        if (!on) cLink.set(0x66FFFFFF, L.s("مقفول"), L.s("دوس «شغّل» لما تحب Claude يشتغل على الجهاز"));
+        else if (AgentService.linked) cLink.set(OK, L.s("متصل"), L.s("بيقفل لوحده بعد ٢٠ دقيقة من غير شغل، إلا لو على الشاحن"));
+        else if (AgentService.dropped) cLink.set(CORAL, L.s("الاتصال فصل"), L.now(AgentService.bridgeState));
+        else cLink.set(WAIT, L.s("بيتصل…"), L.now(AgentService.bridgeState));
+        toggleBtn.setText(on ? L.s("وقّف") : L.s("شغّل"));
 
         int n = State.todayCount(this), inst = State.installs(this);
-        cToday.set(n > 0 ? OK : 0x66FFFFFF, n + " أمر",
-                (inst > 0 ? inst + " تطبيق اتثبت · " : "") + State.lastLine(this));
+        cToday.set(n > 0 ? OK : 0x66FFFFFF, n + L.s(" أمر"),
+                (inst > 0 ? inst + L.s(" تطبيق اتثبت · ") : "") + State.lastLine(this));
     }
 
     private void fixShizuku() {
@@ -539,7 +546,7 @@ public class MainActivity extends Activity {
         t.setTextColor(color);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         // Arabic paragraphs that start with a Latin word (Claude, Shizuku) must still read from the right.
-        t.setTextDirection(View.TEXT_DIRECTION_RTL);
+        t.setTextDirection(L.textDir());
         t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         return t;
     }
@@ -564,7 +571,7 @@ public class MainActivity extends Activity {
         b.setTextColor(fg);
         b.setTextSize(15);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextDirection(View.TEXT_DIRECTION_RTL);
+        b.setTextDirection(L.textDir());
         b.setBackground(round(bgColor, 22));
         b.setPadding(dp(20), 0, dp(20), 0);
         b.setStateListAnimator(null);

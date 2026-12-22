@@ -14,12 +14,13 @@ public class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        L.load(this);
         Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             try (FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), "crash.txt"))) {
                 StringWriter sw = new StringWriter();
                 e.printStackTrace(new PrintWriter(sw));
-                fo.write(("طوّر " + AgentService.VERSION + " · " + new java.util.Date() + "\n" + sw).getBytes(StandardCharsets.UTF_8));
+                fo.write(("Tawwar " + AgentService.VERSION + " · " + new java.util.Date() + "\n" + sw).getBytes(StandardCharsets.UTF_8));
             } catch (Throwable ignored) {}
             if (prev != null) prev.uncaughtException(t, e);
         });

@@ -32,13 +32,16 @@ public class TawwarWidget extends AppWidgetProvider {
 
         String title;
         int dot;
-        if (!running) { title = "واقف"; dot = R.drawable.dot_off; }
-        else if (!"ok".equals(sz)) { title = "محتاج Shizuku"; dot = R.drawable.dot_wait; }
-        else if (!linked) { title = "بيتصل…"; dot = R.drawable.dot_wait; }
-        else { title = "شغّال"; dot = R.drawable.dot_on; }
+        if (!running) { title = L.s("واقف"); dot = R.drawable.dot_off; }
+        else if (!"ok".equals(sz)) { title = L.s("محتاج Shizuku"); dot = R.drawable.dot_wait; }
+        else if (AgentService.dropped) { title = L.s("فصل"); dot = R.drawable.dot_wait; }
+        else if (!linked) { title = L.s("بيتصل…"); dot = R.drawable.dot_wait; }
+        else { title = L.s("شغّال"); dot = R.drawable.dot_on; }
+        v.setInt(R.id.w_root, "setLayoutDirection", L.dir());
+        v.setTextViewText(R.id.w_name, L.s("طوّر"));
         v.setTextViewText(R.id.w_title, title);
         v.setImageViewResource(R.id.w_dot, dot);
-        v.setTextViewText(R.id.w_toggle, running ? "وقّف" : "شغّل");
+        v.setTextViewText(R.id.w_toggle, running ? L.s("وقّف") : L.s("شغّل"));
 
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent po = PendingIntent.getActivity(c, 10, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

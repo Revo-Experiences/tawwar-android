@@ -10,7 +10,7 @@ Tawwar gives Claude **ADB-shell rights on your device**, through Shizuku. That i
 - Whoever owns the bridge page controls the device. Only paste a link to a bridge that **you** made in **your own** account.
 - Never share your bridge page.
 - One bridge per device.
-- To stop: tap «وقّف» in Tawwar, or stop Shizuku.
+- To stop: tap "Stop" («وقّف») in Tawwar, or stop Shizuku.
 
 ## What you need
 - An Android 11+ device, and [Shizuku](https://shizuku.rikka.app/)
@@ -24,14 +24,17 @@ Tawwar gives Claude **ADB-shell rights on your device**, through Shizuku. That i
    - Or upload the `skills/tawwar-android` folder, zipped, as a skill
 2. Tell Claude: "Set up Tawwar on my device". It makes your private bridge and gives you `tawwar.apk` and the bridge link.
 3. Start Shizuku, install the APK, and allow it in Shizuku.
-4. In Tawwar tap «رابط الجسر», paste the link, and sign in with the **email code**. Google sign-in does not work inside apps.
+4. In Tawwar tap "Bridge link" («رابط الجسر»), paste the link, and sign in with the **email code**. Google sign-in does not work inside apps.
 
 ## What it runs, sends and stores
 - `tawwar.apk` opens your bridge page on claude.ai and runs the commands you or Claude put there, through Shizuku.
 - It installs `helper.jar` in `/data/local/tmp/tw`. The helper makes the hidden screen, reads screen elements, and taps and types.
-- While idle, it checks the bridge about every 15 minutes, and it stops itself after 20 minutes without work.
+- While idle, it checks the bridge about every 15 minutes, and it stops itself after 20 minutes without work, unless the device is charging.
 - Build scripts download the Android SDK from Google.
 - Nothing is sent anywhere else. See [PRIVACY.md](PRIVACY.md).
+
+## Languages
+Arabic and English. Tawwar follows the device's language, and a button in its tools row switches it.
 
 ## Build Tawwar yourself
 The full source of the app and the helper is in `skills/tawwar-android/`. Your own build is signed with your own key, so remove the ready-made one first.

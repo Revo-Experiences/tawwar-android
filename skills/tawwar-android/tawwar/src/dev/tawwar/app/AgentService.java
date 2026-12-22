@@ -45,8 +45,8 @@ import java.util.concurrent.Executors;
  * own origin can talk to this service.
  */
 public class AgentService extends Service {
-    static final String VERSION = "2.4.2";
-    static final String NO_BRIDGE = "دوس «رابط الجسر» والصق الرابط بتاعك";
+    static final String VERSION = "2.5.1";
+    static String NO_BRIDGE = L.s("دوس «رابط الجسر» والصق الرابط بتاعك");
     static final String ACTION_STOP = "dev.tawwar.app.STOP";
     static final String CH = "link";          // the connection notice: silent, can be swiped or turned off
     static final String CH_MSG = "messages";  // Claude's "done" messages: normal notifications
@@ -54,7 +54,7 @@ public class AgentService extends Service {
     private static int msgId = 100;
 
     static AgentService instance;
-    static volatile String bridgeState = "بيفتح صفحة الجسر…";
+    static volatile String bridgeState = L.s("بيفتح صفحة الجسر…");
     static volatile boolean linked;
     /** True while claude.ai is showing its sign-in page: only then does the app show the page. */
     static volatile boolean needsLogin;
@@ -66,11 +66,80 @@ public class AgentService extends Service {
     private final Runnable idleCheck = new Runnable() {
         @Override public void run() {
             if (instance == null) return;
-            if (System.currentTimeMillis() - lastUse > IDLE_MS) { stopSelf(); return; }
+            if (System.currentTimeMillis() - lastUse > IDLE_MS && !charging()) { stopSelf(); return; }
+            watch();
             main.postDelayed(this, 60000);
         }
     };
     static Runnable onStateChange;
+
+    // ---- keeping the connection alive
+    /** The connection worked and then stopped; it is being brought back. */
+    static volatile boolean dropped;
+    static volatile boolean offline;
+    private static final long QUIET_MS = 240 * 1000L; // the page speaks up every 2 minutes; twice that means it sleeps
+    private long lastPage = System.currentTimeMillis();
+    private int tries;
+    private android.net.ConnectivityManager.NetworkCallback net;
+    private final Runnable again = this::reconnect;
+
+    private boolean charging() {
+        android.os.BatteryManager b = getSystemService(android.os.BatteryManager.class);
+        return b != null && b.isCharging();
+    }
+
+    /** Once a minute: a page that went quiet, or a try that got no answer, is replaced by a new page. */
+    private void watch() {
+        if (bridge == null || web == null || needsLogin || offline || web.getParent() != null) return;
+        long quiet = System.currentTimeMillis() - lastPage;
+        long wait = linked ? QUIET_MS : Math.min(5, 1 + tries) * 60 * 1000L;
+        if (quiet > wait) reconnect();
+    }
+
+    private void reconnect() {
+        main.removeCallbacks(again);
+        if (instance != this || bridge == null || needsLogin || offline) return;
+        if (web != null && web.getParent() != null) return; // the person is looking at the page
+        if (linked) dropped = true;
+        tries++;
+        lastPage = System.currentTimeMillis();
+        renewWeb();
+        setState(L.s("بيحاول يرجع لوحده. لو طوّل دوس «إعادة الاتصال»"));
+    }
+
+    /** The reconnect button. */
+    void reconnectNow() {
+        tries = 0;
+        showPage = false;
+        if (bridge != null && !needsLogin) { lastPage = System.currentTimeMillis(); renewWeb(); setState(L.s("بيفتح صفحة الجسر…")); }
+        else openBridge();
+    }
+
+    private void watchNetwork() {
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        if (cm == null) return;
+        net = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onLost(android.net.Network n) {
+                main.post(() -> {
+                    if (instance != AgentService.this) return;
+                    offline = true;
+                    if (linked) dropped = true;
+                    linked = false;
+                    setState(L.s("مفيش إنترنت. هيرجع لوحده أول ما النت يرجع"));
+                });
+            }
+
+            @Override public void onAvailable(android.net.Network n) {
+                main.post(() -> {
+                    if (instance != AgentService.this || !offline) return;
+                    offline = false;
+                    tries = 0;
+                    main.postDelayed(again, 1500);
+                });
+            }
+        };
+        try { cm.registerDefaultNetworkCallback(net); } catch (Throwable t) { net = null; }
+    }
 
     WebView web;
     private volatile BridgeLink bridge;
@@ -89,16 +158,19 @@ public class AgentService extends Service {
         instance = this;
         NotificationManager nm = getSystemService(NotificationManager.class);
         try { nm.deleteNotificationChannel("agent"); } catch (Throwable ignored) {} // old channel from 1.1
-        NotificationChannel c = new NotificationChannel(CH, "الاتصال (ممكن تقفله)", NotificationManager.IMPORTANCE_MIN);
-        c.setDescription("إشعار صامت إن طوّر شغال. تقدر تقفله من هنا، وطوّر هيفضل متصل عادي.");
+        NotificationChannel c = new NotificationChannel(CH, L.s("الاتصال (ممكن تقفله)"), NotificationManager.IMPORTANCE_MIN);
+        c.setDescription(L.s("إشعار صامت إن طوّر شغال. تقدر تقفله من هنا، وطوّر هيفضل متصل عادي."));
         c.setShowBadge(false);
         nm.createNotificationChannel(c);
-        NotificationChannel m = new NotificationChannel(CH_MSG, "رسايل Claude", NotificationManager.IMPORTANCE_HIGH);
-        m.setDescription("لما Claude يخلص تطبيق أو يحتاجك");
+        NotificationChannel m = new NotificationChannel(CH_MSG, L.s("رسايل Claude"), NotificationManager.IMPORTANCE_HIGH);
+        m.setDescription(L.s("لما Claude يخلص تطبيق أو يحتاجك"));
         nm.createNotificationChannel(m);
         startForeground(NID, notif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         lastUse = System.currentTimeMillis();
         main.postDelayed(idleCheck, 60000);
+        offline = false;
+        dropped = false;
+        watchNetwork();
         WakeJob.schedule(this);
         setupWeb();
         quick.submit(this::keepAwake);
@@ -120,6 +192,9 @@ public class AgentService extends Service {
         HelperPipe.close();
         main.removeCallbacks(idleCheck);
         main.removeCallbacks(noAnswer);
+        main.removeCallbacks(again);
+        if (net != null) try { getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(net); } catch (Throwable ignored) {}
+        dropped = false;
         if (web != null) {
             ViewGroup p = (ViewGroup) web.getParent();
             if (p != null) p.removeView(web);
@@ -129,7 +204,7 @@ public class AgentService extends Service {
         pool.shutdownNow();
         quick.shutdownNow();
         linked = false;
-        bridgeState = "واقف";
+        bridgeState = L.s("واقف");
         TawwarWidget.updateAll(this);
         Runnable r = onStateChange;
         if (r != null) r.run();
@@ -141,8 +216,8 @@ public class AgentService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CH)
                 .setSmallIcon(R.drawable.ic_fg)
-                .setContentTitle("طوّر شغال")
-                .setContentText("هيقفل لوحده لما يخلص. تقدر تسحب الإشعار ده")
+                .setContentTitle(L.s("طوّر شغال"))
+                .setContentText(L.s("هيقفل لوحده لما يخلص. تقدر تسحب الإشعار ده"))
                 .setOngoing(false)
                 .setShowWhen(false)
                 .setContentIntent(pi)
@@ -215,7 +290,7 @@ public class AgentService extends Service {
                 String host = String.valueOf(u.getHost());
                 if (host.endsWith("accounts.google.com") || host.endsWith("appleid.apple.com")) {
                     android.widget.Toast.makeText(AgentService.this,
-                            "الدخول بجوجل أو أبل مش بيشتغل هنا. انزل تحت واختار الدخول بالإيميل.",
+                            L.s("الدخول بجوجل أو أبل مش بيشتغل هنا. انزل تحت واختار الدخول بالإيميل."),
                             android.widget.Toast.LENGTH_LONG).show();
                     return true;
                 }
@@ -251,9 +326,10 @@ public class AgentService extends Service {
     }
 
     private final Runnable noAnswer = () -> {
-        if (linked || needsLogin || bridge == null) return;
+        if (linked || needsLogin || bridge == null || offline) return;
+        if (tries < 3 && dropped) return; // it worked before: watch() tries again first
         showPage = true; // let the person see what claude.ai is saying
-        setState("مفيش رد. اتأكد إن الحساب اللي داخل بيه هو صاحب الجسر");
+        setState(L.s("مفيش رد. اتأكد إن الحساب اللي داخل بيه هو صاحب الجسر"));
     };
 
     /** After sign-in: replaces a page that was on screen with a new one that never was, so it stays awake. */
@@ -281,7 +357,7 @@ public class AgentService extends Service {
         if (web == null) return;
         main.removeCallbacks(noAnswer);
         needsLogin = true;
-        setState("سجّل دخول في Claude");
+        setState(L.s("سجّل دخول في Claude"));
         web.loadUrl("https://claude.ai/login");
     }
 
@@ -292,11 +368,11 @@ public class AgentService extends Service {
         String path = u.getPath() == null ? "" : u.getPath();
         boolean login = path.startsWith("/login") || path.startsWith("/magic-link") || path.startsWith("/signup")
                 || path.startsWith("/onboarding") || path.contains("verify");
-        if (login != needsLogin) { needsLogin = login; setState(login ? "سجّل دخول في Claude" : "بيفتح صفحة الجسر…"); }
+        if (login != needsLogin) { needsLogin = login; setState(login ? L.s("سجّل دخول في Claude") : L.s("بيفتح صفحة الجسر…")); }
         if (login || path.startsWith("/artifact")) return;
         // Signed in but sent somewhere else (e.g. the chat list): go to the bridge page, without looping forever.
         if (++bounces <= 3) main.post(this::reload);
-        else if (!showPage) { showPage = true; setState("كمّل في الصفحة اللي تحت، وبعدها دوس «إعادة الاتصال»"); }
+        else if (!showPage) { showPage = true; setState(L.s("كمّل في الصفحة اللي تحت، وبعدها دوس «إعادة الاتصال»")); }
     }
 
     /** Only the chosen bridge page's own origin gets the claudeAgent object. */
@@ -304,7 +380,7 @@ public class AgentService extends Service {
         bridge = State.bridge(this);
         if (web == null) return;
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            setState("الـ WebView قديم: حدّث Android System WebView من المتجر");
+            setState(L.s("الـ WebView قديم: حدّث Android System WebView من المتجر"));
             return;
         }
         if (listening) { WebViewCompat.removeWebMessageListener(web, "claudeAgent"); listening = false; }
@@ -328,7 +404,7 @@ public class AgentService extends Service {
             linked = false;
             needsLogin = false;
             showPage = false;
-            bridgeState = "بيفتح صفحة الجسر…";
+            bridgeState = L.s("بيفتح صفحة الجسر…");
             if (a != null && a == instance) a.openBridge();
             done.run();
         });
@@ -354,6 +430,7 @@ public class AgentService extends Service {
         if (origin == null || bridge == null || !bridge.origin.equals(origin.toString().replaceAll("/$", ""))) return;
         String data = msg.getData();
         if (data == null) return;
+        lastPage = System.currentTimeMillis();
         JSONObject req;
         try { req = new JSONObject(data); } catch (Exception e) { return; }
         String op = req.optString("op");
@@ -380,6 +457,7 @@ public class AgentService extends Service {
             case "hello": {
                 r.put("ok", true);
                 r.put("agent", VERSION);
+                r.put("lang", L.en ? "en" : "ar");
                 r.put("shizuku", Shell.state());
                 r.put("model", Build.MODEL);
                 r.put("android", Build.VERSION.RELEASE);
@@ -387,10 +465,14 @@ public class AgentService extends Service {
                 return r;
             }
             case "status": {
-                if (q.has("linked")) linked = q.optBoolean("linked");
+                if (q.has("linked")) { if (linked && !q.optBoolean("linked")) dropped = true; linked = q.optBoolean("linked"); }
                 if (linked) main.postDelayed(this::freshIfNeeded, 500);
-                if (linked) { showPage = false; needsLogin = false; bounces = 0; main.removeCallbacks(noAnswer); }
-                setState(q.optString("text", "متصل"));
+                if (linked) { dropped = false; tries = 0; showPage = false; needsLogin = false; bounces = 0; main.removeCallbacks(noAnswer); }
+                if (q.has("linked") && !linked) {
+                    if (tries < 3) { main.removeCallbacks(again); main.postDelayed(again, 5000L * (1 + tries)); }
+                    else showPage = true;
+                }
+                setState(linked ? L.s("متصل") : L.s("الاتصال فصل"));
                 r.put("ok", true);
                 return r;
             }
@@ -491,7 +573,7 @@ public class AgentService extends Service {
                 return r;
             }
             case "activity": {
-                State.record(this, q.optString("text", "أمر"), q.optBoolean("install"));
+                State.record(this, q.optString("text", L.s("أمر")), q.optBoolean("install"));
                 main.post(() -> { Runnable x = onStateChange; if (x != null) x.run(); });
                 r.put("ok", true);
                 return r;

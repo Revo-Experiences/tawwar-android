@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>جسر طوّر</title>
-<meta name="claude:search" content="لوحة اتصال خاصة بين الجهاز و Claude. تطبيق طوّر على الجهاز يفتح الصفحة دي فيستلم منها الأوامر ويرجع النتايج والسكرين شوتس، ولما تفتحها انت بتشوف حالة طوّر وآخر سكرين شوت وآخر الأوامر. شاشة داكنة الخضرة بحالة الاتصال الكبيرة.">
+<title>جسر طوّر · Tawwar bridge</title>
+<meta name="claude:search" content="A private control panel between an Android device and Claude, in Arabic and English. The Tawwar app keeps it open on the device, takes commands from it and sends back results and screenshots. Opened by a person, it shows whether the device is connected, the last screenshot and the latest commands on a dark green screen. لوحة اتصال خاصة بين الجهاز و Claude لتطبيق طوّر.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
@@ -34,26 +34,26 @@ p{margin:0}
 ol{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;font-size:14px;border-top:1px solid #8883;padding-top:8px}
 li b{font-weight:700}
-li span{grid-column:1/-1;color:var(--mute);overflow-wrap:anywhere;direction:ltr;text-align:right;font-size:13px}
+li span{grid-column:1/-1;color:var(--mute);overflow-wrap:anywhere;direction:ltr;text-align:start;font-size:13px}
 .bad{color:var(--coral)}
 </style>
 <header>
-  <h1 id="state">بيتصل<span class="dot"></span></h1>
-  <p id="sub">لحظة…</p>
+  <h1 id="state">…<span class="dot"></span></h1>
+  <p id="sub"></p>
 </header>
 <div class="grid">
   <section class="card">
-    <h2>آخر سكرين شوت من الجهاز</h2>
-    <img id="shot" alt="آخر سكرين شوت من الجهاز">
-    <p id="shotMeta">لسه مفيش.</p>
+    <h2 id="hShot"></h2>
+    <img id="shot" alt="">
+    <p id="shotMeta"></p>
   </section>
   <div style="display:grid;gap:20px">
     <section class="card" aria-live="polite">
-      <h2>رسالة من Claude</h2>
+      <h2 id="hMsg"></h2>
       <p id="msg">—</p>
     </section>
     <section class="card">
-      <h2>آخر الأوامر</h2>
+      <h2 id="hLog"></h2>
       <ol id="log"><li><b>—</b></li></ol>
     </section>
   </div>
@@ -63,9 +63,19 @@ li span{grid-column:1/-1;color:var(--mute);overflow-wrap:anywhere;direction:ltr;
 {
 const $ = id => document.getElementById(id);
 const agent = window.claudeAgent || null; // present only inside the Tawwar app on the tablet
-const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'من ' + s + ' ثانية' : s < 3600 ? 'من ' + Math.round(s / 60) + ' دقيقة' : 'من ' + Math.round(s / 3600) + ' ساعة'; };
+let EN = !/^ar/i.test(navigator.language || 'ar');
+const T = (ar, en) => EN ? en : ar;
+const ago = t => { const s = Math.round((Date.now() - t) / 1000), n = s < 60 ? s : s < 3600 ? Math.round(s / 60) : Math.round(s / 3600), u = s < 60 ? 0 : s < 3600 ? 1 : 2;
+  return EN ? n + [' s', ' min', ' h'][u] + ' ago' : 'من ' + n + [' ثانية', ' دقيقة', ' ساعة'][u]; };
+const words = () => {
+  document.documentElement.lang = T('ar', 'en'); document.documentElement.dir = T('rtl', 'ltr');
+  $('hShot').textContent = $('shot').alt = T('آخر سكرين شوت من الجهاز', 'Last screenshot from the device');
+  $('hMsg').textContent = T('رسالة من Claude', 'Message from Claude'); $('hLog').textContent = T('آخر الأوامر', 'Latest commands');
+  if (!$('shot').src) $('shotMeta').textContent = T('لسه مفيش.', 'None yet.');
+};
 const setHead = (ok, title, sub) => { document.body.classList.toggle('ok', ok); $('state').firstChild.textContent = title; $('sub').textContent = sub; };
-const opName = {shot:'سكرين شوت',exec:'أمر',ui:'قراءة الشاشة',tap:'لمسة',swipe:'سحب',text:'كتابة',key:'زر',launch:'فتح تطبيق',install:'تثبيت تطبيق',logcat:'سجل الأعطال',hello:'سلام',notify:'إشعار',crash:'سجل قفل طوّر',push:'نقل ملف',h:'تحكم ذكي'};
+const OPS = {shot:['سكرين شوت','Screenshot'], exec:['أمر','Shell command'], ui:['قراءة الشاشة','Read screen'], tap:['لمسة','Tap'], swipe:['سحب','Swipe'], text:['كتابة','Type'], key:['زر','Key'], launch:['فتح تطبيق','Open app'], install:['تثبيت تطبيق','Install app'], logcat:['سجل الأعطال','Error log'], hello:['سلام','Hello'], notify:['إشعار','Notification'], crash:['سجل قفل طوّر','Tawwar crash log'], push:['نقل ملف','Copy file'], h:['تحكم ذكي','Smart control']};
+const opName = op => OPS[op] ? OPS[op][EN ? 1 : 0] : op;
 
 // ---------- talking to the native agent ----------
 let seq = 0; const pending = {};
@@ -219,7 +229,7 @@ async function bigText(assets, r) {
 
 // Quick look from the tablet's 15-minute check: start the full connection only if Claude asked for it.
 async function runCheck(db) {
-  setHead(false, 'بيشيّك', 'طوّر بيشوف لو Claude محتاج الجهاز.');
+  setHead(false, T('بيشيّك', 'Checking'), T('طوّر بيشوف لو Claude محتاج الجهاز.', 'Tawwar is checking whether Claude needs the device.'));
   let want = false;
   try {
     const w = await db.doc('wake/req').get();
@@ -235,6 +245,7 @@ async function runBridge(db) {
   try { const w = await db.doc('wake/req').get(); if (w.exists && !w.data().done) await db.doc('wake/req').update({done:true, doneAt:Date.now()}); } catch (e) {}
   let info = {};
   try { info = await call({op:'hello'}, 15000); } catch (e) {}
+  if (info.lang) { EN = info.lang === 'en'; words(); }
   fastPipe = parseFloat(info.agent || '0') >= 2.2;
   const beat = () => db.doc('status/agent').set({state:'online', t:Date.now(), agent:info.agent || '', shizuku:info.shizuku || '', model:info.model || '', android:info.android || '', sdk:info.sdk || 0}).catch(() => {});
   await beat();
@@ -249,8 +260,8 @@ async function runBridge(db) {
   } catch (e) {}
   setInterval(async () => { try { info = await call({op:'hello'}, 15000); } catch (e) {} beat(); }, 120000);
   const tell = (t, linked = true) => call({op:'status', text:t, linked}, 15000).catch(() => {});
-  tell(info.shizuku === 'ok' ? 'متصل ✓ جاهز للأوامر' : 'متصل، بس Shizuku مش جاهز');
-  setHead(true, 'طوّر متصل', 'الصفحة دي شغالة جوه تطبيق طوّر على الجهاز.');
+  tell(info.shizuku === 'ok' ? 'connected' : 'connected, Shizuku not ready');
+  setHead(true, T('طوّر متصل', 'Tawwar is connected'), T('الصفحة دي شغالة جوه تطبيق طوّر على الجهاز.', 'This page is running inside the Tawwar app on the device.'));
 
   const seen = new Set(); const queue = []; let busy = false;
   const pump = async () => {
@@ -269,7 +280,7 @@ async function runBridge(db) {
         db.doc('results/' + d.id).set(r).catch(e => db.doc('results/' + d.id).set({ok:false, op:c.op, t:Date.now(), error:'result too big: ' + (e && e.message)}).catch(() => {})),
         ref.update({status:'done'}).catch(() => {}),
       ]);
-      const label = (opName[c.op] || c.op) + (c.op === 'launch' && c.pkg ? ' ' + c.pkg : '') + (r.ok === false ? ' (فشل)' : '');
+      const label = opName(c.op) + (c.op === 'launch' && c.pkg ? ' ' + c.pkg : '') + (r.ok === false ? T(' (فشل)', ' (failed)') : '');
       call({op:'activity', text:label, install: c.op === 'install' && r.ok === true}, 15000).catch(() => {});
     }
     busy = false;
@@ -277,16 +288,16 @@ async function runBridge(db) {
   db.collection('cmds').where('status', '==', 'new').onSnapshot(s => {
     for (const d of s.docs) if (!seen.has(d.id)) { seen.add(d.id); queue.push(d); }
     pump();
-  }, e => { tell('انقطع الاتصال: ' + (e && e.code), false); setHead(false, 'انقطع', 'دوس «حدّث الصفحة» في طوّر.'); });
+  }, e => { tell('lost: ' + (e && e.code), false); setHead(false, T('انقطع', 'Connection lost'), T('دوس «حدّث الصفحة» في طوّر.', 'Tawwar reconnects by itself.')); });
 }
 
 function runViewer(db) {
   db.doc('status/agent').onSnapshot(s => {
     const d = s.exists ? s.data() : null;
-    if (!d) { setHead(false, 'طوّر مش متصل', 'افتح تطبيق «طوّر» على الجهاز.'); return; }
+    if (!d) { setHead(false, T('طوّر مش متصل', 'Tawwar is not connected'), T('افتح تطبيق «طوّر» على الجهاز.', 'Open the Tawwar app on the device.')); return; }
     const fresh = Date.now() - d.t < 5 * 60 * 1000;
-    setHead(fresh, fresh ? 'طوّر متصل' : 'طوّر مش متصل',
-      (fresh ? 'آخر إشارة ' : 'آخر مرة اتصل ') + ago(d.t) + (d.shizuku && d.shizuku !== 'ok' ? ' · Shizuku مش جاهز' : ''));
+    setHead(fresh, fresh ? T('طوّر متصل', 'Tawwar is connected') : T('طوّر مش متصل', 'Tawwar is not connected'),
+      (fresh ? T('آخر إشارة ', 'Last signal ') : T('آخر مرة اتصل ', 'Last connected ')) + ago(d.t) + (d.shizuku && d.shizuku !== 'ok' ? T(' · Shizuku مش جاهز', ' · Shizuku is not ready') : ''));
   }, () => {});
   db.doc('status/shot').onSnapshot(s => {
     const d = s.exists ? s.data() : null;
@@ -299,22 +310,23 @@ function runViewer(db) {
     for (const d of s.docs) {
       const c = d.data(); if (!c.op) continue;
       const li = document.createElement('li');
-      const b = document.createElement('b'); b.textContent = opName[c.op] || c.op;
-      const st = document.createElement('em'); st.textContent = c.status === 'done' ? 'خلص' : c.status === 'running' ? 'شغال…' : 'مستني';
+      const b = document.createElement('b'); b.textContent = opName(c.op);
+      const st = document.createElement('em'); st.textContent = c.status === 'done' ? T('خلص', 'done') : c.status === 'running' ? T('شغال…', 'running…') : T('مستني', 'waiting');
       const sp = document.createElement('span'); sp.textContent = c.cmd || c.pkg || c.text || (c.x != null ? c.x + ',' + c.y : '') || '';
       li.append(b, st, sp); $('log').append(li);
     }
-    if (!$('log').children.length) $('log').innerHTML = '<li><b>لسه مفيش أوامر</b></li>';
+    if (!$('log').children.length) { const li = document.createElement('li'), b = document.createElement('b'); b.textContent = T('لسه مفيش أوامر', 'No commands yet'); li.append(b); $('log').append(li); };
   }, () => {});
 }
 
-const timer = setTimeout(() => setHead(false, 'مش متصل', 'الاتصال اتأخر. سجل دخول في Claude وحدّث الصفحة.'), 15000);
+words(); setHead(false, T('بيتصل', 'Connecting'), T('لحظة…', 'One moment…'));
+const timer = setTimeout(() => setHead(false, T('مش متصل', 'Not connected'), T('الاتصال اتأخر. سجل دخول في Claude وحدّث الصفحة.', 'This is taking long. Sign in to Claude and reload the page.')), 15000);
 (async () => {
   const db = await window.claude?.use?.('db');
   clearTimeout(timer);
   if (!db) {
-    setHead(false, 'مش متصل', 'قاعدة البيانات مش متاحة. اتأكد إنك مسجل دخول في Claude.');
-    if (agent) call({op:'status', text:'سجل دخول في Claude من الصفحة اللي في التطبيق', linked:false}, 15000).catch(() => {});
+    setHead(false, T('مش متصل', 'Not connected'), T('قاعدة البيانات مش متاحة. اتأكد إنك مسجل دخول في Claude.', 'The database is not available. Check that you are signed in to Claude.'));
+    if (agent) call({op:'status', text:'signed out', linked:false}, 15000).catch(() => {});
     return;
   }
   db.doc('cmds/ping').onSnapshot(s => { const d = s.exists ? s.data() : null; $('msg').textContent = d && d.text ? d.text : '—'; }, () => {});
@@ -322,7 +334,7 @@ const timer = setTimeout(() => setHead(false, 'مش متصل', 'الاتصال �
     let mode = 'full';
     try { const m = await call({op:'mode'}, 5000); if (m && m.mode) mode = m.mode; } catch (e) {}
     if (mode === 'check') runCheck(db);
-    else runBridge(db).catch(e => setHead(false, 'خطأ في الجسر', String(e && e.message || e)));
+    else runBridge(db).catch(e => setHead(false, T('خطأ في الجسر', 'Bridge error'), String(e && e.message || e)));
   }
   else runViewer(db);
 })();
