@@ -109,7 +109,6 @@ final class L {
         t("ثواني وClaude هيكون متصل بالجهاز.", "Claude will be connected to this device in seconds.");
         t("مقفول", "Off");
         t("دوس «شغّل» لما تحب Claude يشتغل على الجهاز", "Tap \"Start\" when you want Claude to work on this device");
-        t("بيقفل لوحده بعد ٢٠ دقيقة من غير شغل، إلا لو على الشاحن", "Stops by itself after 20 minutes without work, unless charging");
         t("وقّف", "Stop");
         t("شغّل", "Start");
         t(" أمر", " commands");
@@ -118,6 +117,18 @@ final class L {
         t("شغّال", "On");
         t("لسه Claude ما عملش حاجة", "Claude has not done anything yet");
         t("آخر حاجة: ", "Last: ");
+        t("الحسابات", "Accounts");
+        t("ضيف / احفظ", "Add / save");
+        t("اسم الحساب (اختياري)، مثلًا: حسابي الأساسي", "Account name (optional), e.g. My main account");
+        t(" · محتاج دخول", " · needs sign-in");
+        t("تدخل بحساب تاني؟", "Sign in with another account?");
+        t("الجسر ده مش بيرد. لو داخل بالحساب الغلط، سجّل دخول من جديد بصاحب الجسر. باقي الحسابات مش هتتأثر.", "This bridge does not answer. If you used the wrong account, sign in again with the one that owns the bridge. Your other accounts are not affected.");
+        t("سجّل من جديد", "Sign in again");
+        t("كل حساب داخل بيفضل متصل مع الباقي، فمش محتاج تبدّل. دوس على حساب تسجّل دخوله، ودوس مطوّل تعدّل الاسم.", "Every signed-in account stays connected with the others, so there is no need to switch. Tap an account to sign it in, long-press to rename.");
+        t(" · متصل ✓", " · connected ✓");
+        t(" · بيتصل…", " · connecting…");
+        t("متصل خلاص، مش محتاج تبدّل", "Already connected, no need to switch");
+        t("بيفضل متصل طول ما بتستخدم الجهاز", "Stays connected while you use the device");
         // names of the last command, sent by the bridge page
         t("سكرين شوت", "Screenshot");
         t("قراءة الشاشة", "Read screen");

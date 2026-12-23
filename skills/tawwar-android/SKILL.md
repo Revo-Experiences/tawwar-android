@@ -23,7 +23,7 @@ Read `references/COMMANDS.md` before you send commands.
 4. The user does these steps:
    - Install Shizuku and start it: turn on Developer options and Wireless debugging, then follow Shizuku's pairing steps.
    - Install `tawwar.apk`, open it, and allow it in Shizuku.
-   - Tap «رابط الجسر» ("Bridge link" in English), paste the link, and sign in to claude.ai with the account that owns the bridge. If no sign-in page shows, tap «صفحة الدخول». Google blocks its sign-in button inside apps: the same Gmail address with «Continue with email» opens the same account.
+   - Tap «الحسابات» ("Accounts" in English; «رابط الجسر» on an old WebView), paste the link, and sign in to claude.ai with the account that owns the bridge. If no sign-in page shows, tap «صفحة الدخول». Google blocks its sign-in button inside apps: the same Gmail address with «Continue with email» opens the same account.
 5. Read `status/agent`. The device is ready when `t` is under 3 minutes old and `shizuku` is `ok`.
 6. Send a `hello`, then a `display` step. Tell the user it is connected only after both answer.
 
@@ -43,6 +43,9 @@ Tell the user once: whoever owns the bridge controls the device, so never paste 
 3. Send one `notify` when it is ready, and say what was and was not tested.
 
 The app has Arabic and English: name its buttons in the language the user sees. Every new text needs both: write it as `L.s("Arabic")` and add its English in `L.java`.
+
+## Several accounts
+Each Claude account needs its own bridge for the device. All signed-in accounts stay connected at the same time and share one command queue: the user never has to switch. Another chat or account may be testing on the same hidden screen, so give command ids random last digits, and look at the newest `cmds` before a long test.
 
 ## Rules
 - Test only on the hidden screen (`d:"v"`). Use the user's own screen only when they ask.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (Tawwar 2.7.0)
+- Several Claude accounts, each with its own bridge and its own remembered sign-in, all connected at the same time: no switching
+- Accounts screen with names; a wrong sign-in can be replaced without touching the other accounts
+- Stays connected while the screen is on, and for an hour after
+
 ## 0.2.0 (Tawwar 2.5.1)
 - Arabic and English, in the app, the widget and the bridge page
 - Says plainly when the connection is lost or there is no internet

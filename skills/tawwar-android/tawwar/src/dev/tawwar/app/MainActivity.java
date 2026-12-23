@@ -207,7 +207,7 @@ public class MainActivity extends Activity {
         Button widgetBtn = button(L.s("ضيف الويدجت"), 0x26FFFFFF, Color.WHITE);
         Button reload = button(L.s("إعادة الاتصال"), 0x26FFFFFF, Color.WHITE);
         Button hideBtn = button(L.s("اخفي إشعار الاتصال"), 0x26FFFFFF, Color.WHITE);
-        Button bridgeBtn = button(L.s("رابط الجسر"), 0x26FFFFFF, Color.WHITE);
+        Button bridgeBtn = button(L.s(Prof.ok() ? "الحسابات" : "رابط الجسر"), 0x26FFFFFF, Color.WHITE);
         bridgeBtn.setOnClickListener(v -> askBridge());
         row.addView(fixBtn);
         row.addView(bridgeBtn);
@@ -218,6 +218,7 @@ public class MainActivity extends Activity {
             if (a == null) { startAgent(); refreshSoon(); return; }
             if (AgentService.needsLogin || AgentService.showPage) { AgentService.needsLogin = false; AgentService.showPage = false; }
             else if (AgentService.linked) AgentService.showPage = true;
+            else if (Prof.signedIn(this, State.bridge(this))) askSignOut(a);
             else a.openLogin();
             refresh();
         });
@@ -401,31 +402,77 @@ public class MainActivity extends Activity {
         in.setTextDirection(View.TEXT_DIRECTION_LTR);
         in.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         box.addView(in, spaced(12));
+        EditText name = new EditText(this);
+        name.setHint(L.s("اسم الحساب (اختياري)، مثلًا: حسابي الأساسي"));
+        name.setSingleLine(true);
+        box.addView(name, spaced(4));
+        boolean many = Prof.ok();
+        android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
+        if (many && !State.bridges(this).isEmpty()) {
+            TextView how = new TextView(this);
+            how.setText(L.s("كل حساب داخل بيفضل متصل مع الباقي، فمش محتاج تبدّل. دوس على حساب تسجّل دخوله، ودوس مطوّل تعدّل الاسم."));
+            how.setTextDirection(L.textDir());
+            box.addView(how, spaced(14));
+        }
         BridgeLink cur = State.bridge(this);
         for (String u : State.bridges(this)) {
             boolean now = cur != null && u.equals(cur.url);
             Button b = new Button(this);
             b.setAllCaps(false);
-            b.setText((now ? L.s("الحالي: ") : L.s("استخدمته قبل كده: ")) + "…" + u.substring(Math.max(0, u.length() - 6)));
-            b.setOnClickListener(v -> in.setText(u));
+            BridgeLink link = BridgeLink.parse(u);
+            String label = Prof.title(this, u);
+            if (many && link != null) {
+                boolean on = AgentService.linkedTo(this, u);
+                b.setText(label + L.s(on ? " · متصل ✓" : Prof.signedIn(this, link) ? " · بيتصل…" : " · محتاج دخول"));
+                b.setOnClickListener(v -> {
+                    dlg[0].dismiss();
+                    if (AgentService.linkedTo(this, u)) Toast.makeText(this, L.s("متصل خلاص، مش محتاج تبدّل"), Toast.LENGTH_SHORT).show();
+                    else if (!now) useBridge(link);
+                    else if (AgentService.instance != null) AgentService.instance.reconnectNow();
+                    else startAgent();
+                });
+            } else {
+                b.setText((now ? L.s("الحالي: ") : L.s("استخدمته قبل كده: ")) + label);
+                b.setOnClickListener(v -> in.setText(u));
+            }
+            b.setOnLongClickListener(v -> { in.setText(u); name.setText(Prof.label(this, u)); name.requestFocus(); return true; });
             box.addView(b, spaced(4));
         }
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(box);
         android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
-                .setTitle(L.s("رابط الجسر")).setView(sv)
-                .setPositiveButton(L.s("اربط"), null).setNegativeButton(L.s("إلغاء"), null).create();
+                .setTitle(L.s(many ? "الحسابات" : "رابط الجسر")).setView(sv)
+                .setPositiveButton(L.s(many ? "ضيف / احفظ" : "اربط"), null).setNegativeButton(L.s("إلغاء"), null).create();
         d.setOnShowListener(x -> d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             BridgeLink b = BridgeLink.parse(in.getText().toString());
             if (b == null) { in.setError(L.s("ده مش رابط أرتيفاكت من claude.ai")); return; }
             d.dismiss();
-            AgentService.switchBridge(getApplicationContext(), b, () -> {
-                State.setWantOn(getApplicationContext(), true);
-                startAgent();
-                refreshSoon();
-            });
+            boolean known = State.bridges(this).contains(b.url);
+            String n = name.getText().toString().trim();
+            if (known || !n.isEmpty()) Prof.setLabel(this, b.url, n);
+            if (many && known) { refreshSoon(); return; } // only its name was edited
+            useBridge(b);
         }));
+        dlg[0] = d;
         d.show();
+    }
+
+    private void useBridge(BridgeLink b) {
+        AgentService.switchBridge(getApplicationContext(), b, () -> {
+            State.setWantOn(getApplicationContext(), true);
+            startAgent();
+            refreshSoon();
+        });
+    }
+
+    /** Signed in, but the bridge does not answer: perhaps with an account that does not own it. */
+    private void askSignOut(AgentService a) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(L.s("تدخل بحساب تاني؟"))
+                .setMessage(L.s("الجسر ده مش بيرد. لو داخل بالحساب الغلط، سجّل دخول من جديد بصاحب الجسر. باقي الحسابات مش هتتأثر."))
+                .setPositiveButton(L.s("سجّل من جديد"), (d, w) -> { a.signOut(); refreshSoon(); })
+                .setNegativeButton(L.s("إلغاء"), null)
+                .show();
     }
 
     private void startAgent() {
@@ -503,11 +550,11 @@ public class MainActivity extends Activity {
         if (!on) { calmTitle.setText(L.s("طوّر مقفول")); calmBody.setText(L.s("دوس «شغّل» لما تحب Claude يشتغل على الجهاز.")); }
         else if (State.bridge(this) == null) { calmTitle.setText(L.s("محتاج رابط الجسر")); calmBody.setText(L.s("اطلب من Claude يعمل لك «جسر طوّر»، وبعدها دوس «رابط الجسر» والصقه.")); }
         else if (!"ok".equals(st)) { calmTitle.setText(L.s("محتاج Shizuku")); calmBody.setText(L.s("شغّل Shizuku الأول، وبعدها Claude يقدر يتحكم في الجهاز.")); }
-        else if (AgentService.linked) { calmTitle.setText(L.s("جاهز")); calmBody.setText(L.s("قول لـ Claude في المحادثة عايز تطوّر إيه.\nهيبني ويجرّب هنا، ويبعت لك إشعار لما يخلص.")); }
+        else if (AgentService.anyLinked()) { calmTitle.setText(L.s("جاهز")); calmBody.setText(L.s("قول لـ Claude في المحادثة عايز تطوّر إيه.\nهيبني ويجرّب هنا، ويبعت لك إشعار لما يخلص.")); }
         else if (AgentService.dropped) { calmTitle.setText(L.s("الاتصال فصل")); calmBody.setText(L.now(AgentService.bridgeState)); }
         else { calmTitle.setText(L.s("بيتصل…")); calmBody.setText(L.s("ثواني وClaude هيكون متصل بالجهاز.")); }
         if (!on) cLink.set(0x66FFFFFF, L.s("مقفول"), L.s("دوس «شغّل» لما تحب Claude يشتغل على الجهاز"));
-        else if (AgentService.linked) cLink.set(OK, L.s("متصل"), L.s("بيقفل لوحده بعد ٢٠ دقيقة من غير شغل، إلا لو على الشاحن"));
+        else if (AgentService.anyLinked()) cLink.set(OK, L.s("متصل"), State.bridges(this).size() > 1 ? AgentService.accountsLine(this) : L.s("بيفضل متصل طول ما بتستخدم الجهاز"));
         else if (AgentService.dropped) cLink.set(CORAL, L.s("الاتصال فصل"), L.now(AgentService.bridgeState));
         else cLink.set(WAIT, L.s("بيتصل…"), L.now(AgentService.bridgeState));
         toggleBtn.setText(on ? L.s("وقّف") : L.s("شغّل"));

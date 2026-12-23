@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
  * own origin can talk to this service.
  */
 public class AgentService extends Service {
-    static final String VERSION = "2.5.1";
+    static final String VERSION = "2.7.0";
     static String NO_BRIDGE = L.s("دوس «رابط الجسر» والصق الرابط بتاعك");
     static final String ACTION_STOP = "dev.tawwar.app.STOP";
     static final String CH = "link";          // the connection notice: silent, can be swiped or turned off
@@ -61,13 +61,16 @@ public class AgentService extends Service {
     /** Shows the page in the app even when no sign-in was noticed (button, or no answer from the bridge). */
     static volatile boolean showPage;
     private int bounces;
-    static final long IDLE_MS = 20 * 60 * 1000L; // stops itself after 20 minutes with nothing to do
+    static final long IDLE_MS = 60 * 60 * 1000L; // stops itself an hour after the last work or use of the device
     static volatile long lastUse;
     private final Runnable idleCheck = new Runnable() {
         @Override public void run() {
             if (instance == null) return;
+            if (screenOn()) lastUse = System.currentTimeMillis();
             if (System.currentTimeMillis() - lastUse > IDLE_MS && !charging()) { stopSelf(); return; }
             watch();
+            syncSides();
+            for (SideLink s : sides) if (!offline) s.check();
             main.postDelayed(this, 60000);
         }
     };
@@ -77,11 +80,67 @@ public class AgentService extends Service {
     /** The connection worked and then stopped; it is being brought back. */
     static volatile boolean dropped;
     static volatile boolean offline;
-    private static final long QUIET_MS = 240 * 1000L; // the page speaks up every 2 minutes; twice that means it sleeps
+    static final long QUIET_MS = 240 * 1000L; // the page speaks up every 2 minutes; twice that means it sleeps
     private long lastPage = System.currentTimeMillis();
     private int tries;
     private android.net.ConnectivityManager.NetworkCallback net;
     private final Runnable again = this::reconnect;
+
+    /** The other signed-in accounts, connected at the same time. */
+    private final java.util.List<SideLink> sides = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private boolean screenOn() {
+        android.os.PowerManager p = getSystemService(android.os.PowerManager.class);
+        return p != null && p.isInteractive();
+    }
+
+    /** Opens a connection for every signed-in account besides the chosen one, and drops those no longer wanted. */
+    private void syncSides() {
+        if (instance != this) return;
+        java.util.Map<String, BridgeLink> want = new java.util.LinkedHashMap<>();
+        if (Prof.ok() && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            BridgeLink cur = State.bridge(this);
+            for (String u : State.bridges(this)) {
+                BridgeLink b = BridgeLink.parse(u);
+                if (b != null && (cur == null || !b.url.equals(cur.url)) && Prof.signedIn(this, b)) want.put(b.url, b);
+            }
+        }
+        for (SideLink s : sides) if (want.remove(s.bridge.url) == null) { sides.remove(s); s.close(); }
+        for (BridgeLink b : want.values()) sides.add(new SideLink(this, b));
+    }
+
+    /** Is this account's bridge connected right now? */
+    static boolean linkedTo(android.content.Context c, String url) {
+        AgentService a = instance;
+        if (a == null) return false;
+        BridgeLink cur = State.bridge(c);
+        if (cur != null && cur.url.equals(url)) return linked;
+        for (SideLink s : a.sides) if (s.bridge.url.equals(url)) return s.linked;
+        return false;
+    }
+
+    static boolean anyLinked() {
+        AgentService a = instance;
+        if (a == null) return false;
+        if (linked) return true;
+        for (SideLink s : a.sides) if (s.linked) return true;
+        return false;
+    }
+
+    /** "Main ✓ · Second ✓": every account and whether it is connected. */
+    static String accountsLine(android.content.Context c) {
+        StringBuilder b = new StringBuilder();
+        for (String u : State.bridges(c)) b.append(b.length() > 0 ? " · " : "").append(Prof.title(c, u)).append(linkedTo(c, u) ? " ✓" : " ✗");
+        return b.toString();
+    }
+
+    void changed() {
+        main.post(() -> {
+            TawwarWidget.updateAll(this);
+            Runnable r = onStateChange;
+            if (r != null) r.run();
+        });
+    }
 
     private boolean charging() {
         android.os.BatteryManager b = getSystemService(android.os.BatteryManager.class);
@@ -135,6 +194,7 @@ public class AgentService extends Service {
                     offline = false;
                     tries = 0;
                     main.postDelayed(again, 1500);
+                    for (SideLink s : sides) s.renew();
                 });
             }
         };
@@ -173,6 +233,7 @@ public class AgentService extends Service {
         watchNetwork();
         WakeJob.schedule(this);
         setupWeb();
+        syncSides();
         quick.submit(this::keepAwake);
         TawwarWidget.updateAll(this);
     }
@@ -195,6 +256,8 @@ public class AgentService extends Service {
         main.removeCallbacks(again);
         if (net != null) try { getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(net); } catch (Throwable ignored) {}
         dropped = false;
+        for (SideLink s : sides) s.close();
+        sides.clear();
         if (web != null) {
             ViewGroup p = (ViewGroup) web.getParent();
             if (p != null) p.removeView(web);
@@ -247,11 +310,7 @@ public class AgentService extends Service {
 
     void setState(String s) {
         bridgeState = s;
-        main.post(() -> {
-            TawwarWidget.updateAll(this);
-            Runnable r = onStateChange;
-            if (r != null) r.run();
-        });
+        changed();
     }
 
     /** Lets the agent keep working while other apps are on screen. */
@@ -267,18 +326,25 @@ public class AgentService extends Service {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private void setupWeb() {
-        web = new WebView(this);
-        WebSettings s = web.getSettings();
+    static void basics(WebView w) {
+        WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
-        web.setWebChromeClient(new WebChromeClient());
+        w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        w.setWebChromeClient(new WebChromeClient());
+    }
+
+    private void setupWeb() {
+        web = new WebView(this);
+        BridgeLink b = State.bridge(this);
+        Prof.apply(this, web, b);
+        basics(web);
+        CookieManager cm = Prof.cookies(this, b);
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
@@ -309,7 +375,7 @@ public class AgentService extends Service {
 
             @Override
             public void onPageFinished(WebView v, String url) {
-                CookieManager.getInstance().flush();
+                Prof.cookies(AgentService.this, bridge).flush();
                 arrived(url);
             }
 
@@ -388,14 +454,44 @@ public class AgentService extends Service {
         WebViewCompat.addWebMessageListener(web, "claudeAgent", Collections.singleton(bridge.origin), this::onMessage);
         listening = true;
         bounces = 0;
-        String ck = CookieManager.getInstance().getCookie("https://claude.ai");
-        if (ck == null || !ck.contains("sessionKey=")) openLogin(); // if already signed in, claude.ai moves on by itself
+        if (!Prof.signedIn(this, bridge)) openLogin(); // if already signed in, claude.ai moves on by itself
         else reload();
     }
 
-    /** Moves to another bridge. claude.ai keeps one sign-in, so the current one is cleared first. */
+    /** Signs this bridge's account out here, and asks for a new sign-in. Other accounts keep theirs. */
+    void signOut() {
+        if (web == null || bridge == null) return;
+        web.stopLoading();
+        CookieManager cm = Prof.cookies(this, bridge);
+        cm.removeAllCookies(ok -> {
+            cm.flush();
+            tries = 0;
+            showPage = false;
+            if (instance == this) openLogin();
+        });
+    }
+
+    /** Moves to another bridge. Without profiles claude.ai keeps one sign-in, so that one is cleared first. */
     static void switchBridge(android.content.Context c, BridgeLink b, Runnable done) {
         AgentService a = instance;
+        if (Prof.ok()) {
+            State.setBridge(c, b);
+            needsLogin = false;
+            showPage = false;
+            dropped = false;
+            bridgeState = L.s("بيفتح صفحة الجسر…");
+            if (a != null) {
+                a.main.removeCallbacks(a.again);
+                a.main.removeCallbacks(a.noAnswer);
+                a.tries = 0;
+                a.lastPage = System.currentTimeMillis();
+                a.syncSides(); // first closes the side connection to the bridge that is now the chosen one
+                a.renewWeb(); // a page belongs to one profile, so the other account needs a new one
+            }
+            linked = false;
+            done.run();
+            return;
+        }
         if (a != null && a.web != null) { a.web.stopLoading(); a.web.loadUrl("about:blank"); }
         CookieManager.getInstance().removeAllCookies(ok -> {
             CookieManager.getInstance().flush();
@@ -433,6 +529,11 @@ public class AgentService extends Service {
         lastPage = System.currentTimeMillis();
         JSONObject req;
         try { req = new JSONObject(data); } catch (Exception e) { return; }
+        run(req, reply);
+    }
+
+    /** Carries out one request. Work from all accounts shares one queue, so two never act at the same moment. */
+    void run(JSONObject req, JavaScriptReplyProxy reply) {
         String op = req.optString("op");
         ExecutorService ex = ("mode".equals(op) || "hello".equals(op) || "status".equals(op) || "activity".equals(op) || "notify".equals(op)) ? quick : pool;
         ex.submit(() -> {

@@ -27,14 +27,14 @@ public class TawwarWidget extends AppWidgetProvider {
     static RemoteViews build(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         boolean running = AgentService.instance != null;
-        boolean linked = running && AgentService.linked;
+        boolean linked = AgentService.anyLinked();
         String sz = Shell.state();
 
         String title;
         int dot;
         if (!running) { title = L.s("واقف"); dot = R.drawable.dot_off; }
         else if (!"ok".equals(sz)) { title = L.s("محتاج Shizuku"); dot = R.drawable.dot_wait; }
-        else if (AgentService.dropped) { title = L.s("فصل"); dot = R.drawable.dot_wait; }
+        else if (!linked && AgentService.dropped) { title = L.s("فصل"); dot = R.drawable.dot_wait; }
         else if (!linked) { title = L.s("بيتصل…"); dot = R.drawable.dot_wait; }
         else { title = L.s("شغّال"); dot = R.drawable.dot_on; }
         v.setInt(R.id.w_root, "setLayoutDirection", L.dir());

@@ -12,7 +12,6 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
-import android.webkit.CookieManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -28,13 +27,13 @@ import java.util.Collections;
 
 /**
  * Every ~15 minutes, while Tawwar is off, takes a quick silent look at the bridge
- * page. If Claude has asked for the tablet (or left commands waiting), it starts
+ * page of every signed-in account. If Claude has asked for the tablet (or left commands waiting), it starts
  * the full connection; otherwise it closes again within a minute.
  */
 public class WakeJob extends JobService {
     private static final int JOB_ID = 42;
-    private WebView web;
-    private BridgeLink bridge;
+    private final java.util.List<WebView> webs = new java.util.ArrayList<>();
+    private int waiting; // pages that have not said "nothing to do" yet
     private JobParameters params;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable giveUp = () -> finish();
@@ -56,10 +55,15 @@ public class WakeJob extends JobService {
     @Override
     public boolean onStartJob(JobParameters p) {
         if (AgentService.instance != null) return false; // already connected
-        bridge = State.bridge(this);
-        if (bridge == null) return false; // no bridge link yet
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false;
+        BridgeLink cur = State.bridge(this);
+        if (cur == null) return false; // no bridge link yet
         params = p;
-        open();
+        open(cur);
+        if (Prof.ok()) for (String u : State.bridges(this)) {
+            BridgeLink b = BridgeLink.parse(u);
+            if (b != null && !b.url.equals(cur.url) && Prof.signedIn(this, b)) open(b);
+        }
         main.postDelayed(giveUp, 90 * 1000L);
         return true;
     }
@@ -81,21 +85,22 @@ public class WakeJob extends JobService {
 
     private void cleanup() {
         main.removeCallbacks(giveUp);
-        if (web != null) {
-            web.destroy();
-            web = null;
-        }
+        for (WebView w : webs) w.destroy();
+        webs.clear();
+        waiting = 0;
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private void open() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { finish(); return; }
-        web = new WebView(this);
+    private void open(BridgeLink bridge) {
+        WebView web = new WebView(this);
+        webs.add(web);
+        waiting++;
+        Prof.apply(this, web, bridge);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        Prof.cookies(this, bridge).setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
@@ -107,11 +112,11 @@ public class WakeJob extends JobService {
                 View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
         web.layout(0, 0, 1280, 800);
         WebViewCompat.addWebMessageListener(web, "claudeAgent",
-                Collections.singleton(bridge.origin), this::onMessage);
+                Collections.singleton(bridge.origin), (v, m, o, f, r) -> onMessage(bridge, m, o, r));
         web.loadUrl(bridge.url);
     }
 
-    private void onMessage(WebView v, WebMessageCompat msg, Uri origin, boolean mainFrame, JavaScriptReplyProxy reply) {
+    private void onMessage(BridgeLink bridge, WebMessageCompat msg, Uri origin, JavaScriptReplyProxy reply) {
         if (origin == null || !bridge.origin.equals(origin.toString().replaceAll("/$", ""))) return;
         try {
             JSONObject q = new JSONObject(msg.getData());
@@ -130,7 +135,7 @@ public class WakeJob extends JobService {
                     }
                     main.postDelayed(this::finish, 1500);
                     break;
-                case "sleep": r.put("ok", true); main.postDelayed(this::finish, 500); break;
+                case "sleep": r.put("ok", true); if (--waiting <= 0) main.postDelayed(this::finish, 500); break;
                 default: r.put("ok", false); r.put("error", "not connected"); break;
             }
             reply.postMessage(r.toString());
