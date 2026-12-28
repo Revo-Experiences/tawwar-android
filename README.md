@@ -1,5 +1,7 @@
 # Tawwar for Android (طوّر): beta
 
+**[الشرح بالعربي](README.ar.md)** · [Set up](#set-up-once) · [Use it](#use-it) · [Problems](#if-something-does-not-work) · [Privacy](PRIVACY.md)
+
 Ask Claude for an Android app, and it builds it, installs it on **your own** phone or tablet, and tests it on a hidden screen while you keep using the device.
 
 > **Beta.** Used daily for 5 days on one device, a Lenovo Idea Tab 5G with Android 16: 1,859 commands, 96% succeeded. It is meant for Android 11 and later, but no other device has been tried, and some makers may block the hidden screen. Reports are welcome in Issues.
@@ -10,22 +12,53 @@ Tawwar gives Claude **ADB-shell rights on your device**, through Shizuku. That i
 - Whoever owns the bridge page controls the device. Only paste a link to a bridge that **you** made in **your own** account.
 - Never share your bridge page.
 - One bridge per device.
-- After each restart of the device, Shizuku has to be started again. Tawwar tells you when Claude is waiting for it.
-- To stop: tap "Stop" («وقّف») in Tawwar, or stop Shizuku.
+- To stop: tap "Stop" in Tawwar, or stop Shizuku.
 
 ## What you need
-- An Android 11+ device, and [Shizuku](https://shizuku.rikka.app/)
+- An Android 11+ device, and [Shizuku](https://shizuku.rikka.app/) (free)
 - A Claude account that can use skills and artifacts with a database
 - To build apps: access to `dl.google.com` in Claude's network settings
 
-## Set up
-1. Add this plugin, in one of these ways:
-   - Claude Code: `/plugin install tawwar-android --marketplace Revo-Experiences/tawwar-android`
+## Set up (once)
+1. **Add the skill to Claude**, in one of these ways:
    - Claude app: Plugins > Add > Add marketplace, with this repository's address
+   - Claude Code: `/plugin marketplace add Revo-Experiences/tawwar-android`, then `/plugin install tawwar-android@tawwar`
    - Or upload the `skills/tawwar-android` folder, zipped, as a skill
-2. Tell Claude: "Set up Tawwar on my device". It makes your private bridge and gives you `tawwar.apk` and the bridge link.
-3. Start Shizuku, install the APK, and allow it in Shizuku.
-4. In Tawwar tap "Accounts" («الحسابات»), paste the link, and sign in with the **email code**. Google sign-in does not work inside apps.
+2. **Tell Claude:** "Set up Tawwar on my device". It makes your private bridge and gives you `tawwar.apk` and the bridge link.
+3. **Start Shizuku** on the device:
+   - Turn on Developer options, then Wireless debugging.
+   - In Shizuku tap Pairing. In Wireless debugging choose "Pair device with pairing code" and type the code into Shizuku's notification.
+   - Tap Start in Shizuku.
+4. **Install `tawwar.apk`**, open it, tap "Allow Claude" and choose "Allow all the time".
+5. **Tap "Accounts"**, paste the bridge link, and sign in with the **email code**. Google and Apple sign-in do not work inside apps.
+6. Tawwar shows "Connected". Tell Claude, and it checks the connection.
+
+## Use it
+Just talk to Claude in the chat, for example:
+
+| You want | Say |
+|---|---|
+| a new app | "With Tawwar, build me an app that counts my glasses of water, and install it" |
+| a change | "Make the button bigger and add a reset" |
+| a test | "Try every page and tell me what breaks" |
+| a fix | "The app closes when I open Settings. Find out why" |
+| a look | "Show me a screenshot of the app" |
+
+- Keep using the device: tests run on a hidden screen, and a notification tells you when it is ready.
+- Keep the signing key file that Claude gives you (`android-key.jks`). Without it, a new version cannot update your app.
+- After each restart of the device: turn on Wireless debugging and tap Start in Shizuku. You do not pair again.
+- To stop, tap "Stop" in Tawwar.
+
+## If something does not work
+
+| You see | Do this |
+|---|---|
+| Needs Shizuku | open Shizuku and tap Start; if it does not start, turn Wireless debugging off and on |
+| Needs permission | tap "Allow Claude" and choose "Allow all the time" |
+| No answer | you signed in with an account that does not own the bridge: open "Accounts" and sign in again |
+| Connection lost | wait a minute, then tap "Reconnect" |
+| Claude says the device is offline | open Tawwar, or wait up to 15 minutes |
+| Claude says it waits for another project | another chat is testing the same app; it goes on by itself |
 
 ## What it runs, sends and stores
 - `tawwar.apk` opens your bridge page on claude.ai and runs the commands you or Claude put there, through Shizuku.
@@ -53,9 +86,6 @@ bash scripts/new_key.sh
 bash scripts/build_helper.sh "$PWD/helper" "$PWD/tawwar/assets/helper.jar"
 bash scripts/build.sh tawwar tawwar.apk
 ```
-
-## بالعربي
-«طوّر» بيخلي Claude يبني تطبيقات أندرويد ويثبّتها ويجرّبها على جهازك انت، على شاشة مخفية، وانت بتستخدم الجهاز عادي. النسخة تجريبية واتجربت على جهاز واحد. صاحب الجسر بيتحكم في الجهاز، فما تلصقش رابط من حد تاني.
 
 ## License
 MIT for this project's code. Bundled libraries: [THIRD_PARTY.md](THIRD_PARTY.md). Not affiliated with Anthropic, Google or Shizuku.
