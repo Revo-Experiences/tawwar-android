@@ -44,13 +44,25 @@ Tell the user once: whoever owns the bridge controls the device, so never paste 
 
 The app has Arabic and English: name its buttons in the language the user sees. Every new text needs both: write it as `L.s("Arabic")` and add its English in `L.java`.
 
-## Several accounts
-Each Claude account needs its own bridge for the device. All signed-in accounts stay connected at the same time and share one command queue: the user never has to switch. Another chat or account may be testing on the same hidden screen, so give command ids random last digits, and look at the newest `cmds` before a long test.
+## Several chats at once
+Other chats, from this or another account, may be working on the same device. Every chat keeps to its own session, so they do not disturb each other.
+1. **Name yours before the first command:** the app's name plus three random digits, such as `notes-482`. Put `s:"notes-482"` and `task:"testing the save button"` in **every** command. You then have your own hidden screen and your own queue: a slow command elsewhere does not hold you up.
+2. **Look first:** send `{op:"who", s}`. It lists the other sessions, their task, the apps they hold and when they last did something.
+3. **An app can be open for one session only.** The first to `launch` it holds it, until `done` or 10 quiet minutes. Your command then answers `busy:true` with `by`, and is not run.
+   - Your own test is paused, not failed. Tell the user once which chat it waits for, go on with work that needs no device, and look again with `who` every few minutes.
+   - Never work around it by stopping or reinstalling that app. `force:true` takes the app over: only when the user says so.
+4. **`others` in an answer** means someone else is active now. Do not restart the device, Shizuku or Tawwar, install a new Tawwar, or change system settings until `who` is empty.
+5. In `exec`, `$HD` is your display's number. Never look for a display yourself with `dumpsys display`: you could get another chat's.
+6. **When you finish or pause for long:** `{op:"done", s}`. It closes your screen and frees your apps.
+
+There are at most 4 hidden screens. This needs Tawwar 2.9 (`agent` in `status/agent`); with an older one there is one queue and one screen for everybody, so let only one chat test at a time.
+
+Each Claude account needs its own bridge for the device; all signed-in accounts stay connected at the same time.
 
 ## Storage
-The bridge holds 1 GB. APKs and screenshots fill it, and then nothing can be uploaded.
+The bridge cleans itself: when its files pass 700 MB, the oldest go for good until 450 MB is left. The last screenshot, files that a waiting command needs and anything from the last 2 hours stay. So keep nothing on it that is needed later.
 - Send files with `once:true`: they leave the bridge once they are on the device.
-- Run `storage` at the start of a long job. Above about 80%, tell the user how much `clean` would free and run it only after they agree: deleted files do not come back.
+- `storage` shows how full it is. `clean` deletes older files at once: ask the user first.
 
 ## Rules
 - Test only on the hidden screen (`d:"v"`). Use the user's own screen only when they ask.

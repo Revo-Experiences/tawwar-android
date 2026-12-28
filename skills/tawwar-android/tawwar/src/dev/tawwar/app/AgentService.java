@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
  * own origin can talk to this service.
  */
 public class AgentService extends Service {
-    static final String VERSION = "2.8.0";
+    static final String VERSION = "2.9.0";
     static String NO_BRIDGE = L.s("دوس «رابط الجسر» والصق الرابط بتاعك");
     static final String ACTION_STOP = "dev.tawwar.app.STOP";
     static final String CH = "link";          // the connection notice: silent, can be swiped or turned off
@@ -207,7 +207,8 @@ public class AgentService extends Service {
     /** The page has been on screen. Once taken off again it counts as hidden, and a hidden page goes to sleep. */
     boolean wasShown;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService pool = Executors.newSingleThreadExecutor();
+    /** One queue per session: in order within a chat, side by side between chats. */
+    private final java.util.Map<String, ExecutorService> pools = new java.util.concurrent.ConcurrentHashMap<>();
     private final ExecutorService quick = Executors.newCachedThreadPool();
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -250,7 +251,7 @@ public class AgentService extends Service {
     @Override
     public void onDestroy() {
         instance = null;
-        HelperPipe.close();
+        HelperPipe.closeAll();
         main.removeCallbacks(idleCheck);
         main.removeCallbacks(noAnswer);
         main.removeCallbacks(again);
@@ -264,7 +265,7 @@ public class AgentService extends Service {
             web.destroy();
             web = null;
         }
-        pool.shutdownNow();
+        for (ExecutorService p : pools.values()) p.shutdownNow();
         quick.shutdownNow();
         linked = false;
         bridgeState = L.s("واقف");
@@ -532,14 +533,19 @@ public class AgentService extends Service {
         run(req, reply);
     }
 
-    /** Carries out one request. Work from all accounts shares one queue, so two never act at the same moment. */
+    /** Carries out one request. Each session has its own queue, whichever account it comes from. */
     void run(JSONObject req, JavaScriptReplyProxy reply) {
         String op = req.optString("op");
-        ExecutorService ex = ("mode".equals(op) || "hello".equals(op) || "status".equals(op) || "activity".equals(op) || "notify".equals(op)) ? quick : pool;
+        String s = Sessions.name(req);
+        boolean work = !("mode".equals(op) || "hello".equals(op) || "status".equals(op) || "activity".equals(op) || "notify".equals(op) || "who".equals(op));
+        ExecutorService ex = work ? pools.computeIfAbsent(s, k -> Executors.newSingleThreadExecutor()) : quick;
         ex.submit(() -> {
             JSONObject res;
             try {
-                res = handle(req);
+                res = work ? Sessions.begin(s, req) : null;
+                if (res == null) try { res = handle(req); } finally { if (work) Sessions.end(s); }
+                if (work) { org.json.JSONArray o = Sessions.others(s); if (o != null) res.put("others", o); }
+                if ("done".equals(op)) Sessions.done(s);
             } catch (Throwable t) {
                 res = new JSONObject();
                 if (String.valueOf(t).contains("shizuku_not_running")) askShizuku();
@@ -607,10 +613,25 @@ public class AgentService extends Service {
                 // helper request over the kept-open pipe (fast path)
                 JSONObject req = q.optJSONObject("req");
                 if (req == null) req = new JSONObject();
-                return HelperPipe.call(req, q.optLong("timeout", 60000));
+                req.put("s", Sessions.name(q));
+                return HelperPipe.call(Sessions.name(q), req, q.optLong("timeout", 60000));
             }
             case "hp_reset": {
-                HelperPipe.close();
+                HelperPipe.drop(Sessions.name(q));
+                r.put("ok", true);
+                return r;
+            }
+            case "who": {
+                org.json.JSONArray o = Sessions.others(Sessions.name(q));
+                r.put("ok", true);
+                r.put("others", o == null ? new org.json.JSONArray() : o);
+                return r;
+            }
+            case "done": {
+                // this chat has finished testing: its screen goes, and the apps it held are free
+                String s = Sessions.name(q);
+                if (!s.isEmpty() && Shell.ready()) HelperPipe.call(s, new JSONObject().put("cmd", "close").put("s", s), 15000);
+                HelperPipe.drop(s);
                 r.put("ok", true);
                 return r;
             }

@@ -74,7 +74,7 @@ const words = () => {
   if (!$('shot').src) $('shotMeta').textContent = T('لسه مفيش.', 'None yet.');
 };
 const setHead = (ok, title, sub) => { document.body.classList.toggle('ok', ok); $('state').firstChild.textContent = title; $('sub').textContent = sub; };
-const OPS = {shot:['سكرين شوت','Screenshot'], exec:['أمر','Shell command'], ui:['قراءة الشاشة','Read screen'], tap:['لمسة','Tap'], swipe:['سحب','Swipe'], text:['كتابة','Type'], key:['زر','Key'], launch:['فتح تطبيق','Open app'], install:['تثبيت تطبيق','Install app'], logcat:['سجل الأعطال','Error log'], hello:['سلام','Hello'], notify:['إشعار','Notification'], crash:['سجل قفل طوّر','Tawwar crash log'], push:['نقل ملف','Copy file'], storage:['مساحة الجسر','Bridge storage'], clean:['تنضيف الجسر','Clean the bridge'], h:['تحكم ذكي','Smart control']};
+const OPS = {shot:['سكرين شوت','Screenshot'], exec:['أمر','Shell command'], ui:['قراءة الشاشة','Read screen'], tap:['لمسة','Tap'], swipe:['سحب','Swipe'], text:['كتابة','Type'], key:['زر','Key'], launch:['فتح تطبيق','Open app'], install:['تثبيت تطبيق','Install app'], logcat:['سجل الأعطال','Error log'], hello:['سلام','Hello'], notify:['إشعار','Notification'], crash:['سجل قفل طوّر','Tawwar crash log'], push:['نقل ملف','Copy file'], who:['مين شغّال','Who is working'], done:['خلّص','Session finished'], storage:['مساحة الجسر','Bridge storage'], clean:['تنضيف الجسر','Clean the bridge'], h:['تحكم ذكي','Smart control']};
 const opName = op => OPS[op] ? OPS[op][EN ? 1 : 0] : op;
 
 // ---------- talking to the native agent ----------
@@ -94,21 +94,21 @@ const num = v => { const n = Number(v); if (!Number.isFinite(n)) throw new Error
 const HDIR = '/data/local/tmp/tw';
 const utf8b64 = str => { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return btoa(s); };
 let fastPipe = false;
-const shPrelude = hd => [
+const shPrelude = (hd, s) => [
   'HD=' + hd + '; TW=' + HDIR,
   'twh() { CLASSPATH=$TW/helper.jar app_process /system/bin dev.tawwar.helper.Main call "$1"; }',
   'input() { if [ "$1" = "-d" ]; then command input "$@"; else command input -d $HD "$@"; fi; }',
   'am() { if [ "$1" = start ] || [ "$1" = start-activity ]; then case " $* " in *" --display "*) command am "$@";; *) a=$1; shift; command am $a --display $HD "$@";; esac; else command am "$@"; fi; }',
   'monkey() { p=""; while [ $# -gt 0 ]; do [ "$1" = "-p" ] && { p=$2; shift; }; shift; done; c=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$p" | tail -1); command am start --display $HD -n "$c" >/dev/null 2>&1; echo "Events injected: 1"; }',
-  'screencap() { f=""; for x in "$@"; do case "$x" in -*) ;; *) f=$x;; esac; done; twh \'{"cmd":"shot","d":"v","maxW":2560,"q":90}\' >/dev/null 2>&1; if [ -n "$f" ]; then cp $TW/shot.jpg "$f"; else cat $TW/shot.jpg; fi; }',
+  'screencap() { f=""; for x in "$@"; do case "$x" in -*) ;; *) f=$x;; esac; done; twh \'{"cmd":"shot","d":"v","s":"' + s + '","maxW":2560,"q":90}\' >/dev/null 2>&1; SF=$TW/shot' + (s && '_' + s) + '.jpg; if [ -n "$f" ]; then cp $SF "$f"; else cat $SF; fi; }',
   ''].join('\n');
 // Old screen ops (shot, ui, tap, swipe, text, key, launch) run on the hidden screen, so the person
 // can keep using the tablet. Only {main:true} (or d:0) touches the person's own screen.
 const hidden = c => fastPipe && !(c.main === true || c.d === 0 || c.d === '0'); // Tawwar 2.2+ keeps the helper open: no new process per command
-async function helper(req, timeout) {
+async function helper(req, timeout, who = {}) {
   const t = timeout || 120000;
   if (fastPipe) {
-    try { return await call({op:'hp', req:Object.assign({inline:true}, req), timeout:t}, t + 15000); }
+    try { return await call({op:'hp', ...who, req:Object.assign({inline:true}, req), timeout:t}, t + 15000); }
     catch (e) { return {ok:false, error:String(e && e.message || e)}; }
   }
   const r = await call({op:'exec', cmd:'CLASSPATH=' + HDIR + '/helper.jar app_process /system/bin dev.tawwar.helper.Main call -', stdin_b64:utf8b64(JSON.stringify(req)), timeout:t, max:4194304}, t + 15000);
@@ -131,9 +131,18 @@ function compactUi(xml) {
   return out.join('\n');
 }
 
+// Calls to the device carry the session's name ("s") and what it is doing ("task"), so chats do not mix.
+const base = {call, helper};
 async function perform(db, assets, c) {
+  const who = {}; for (const k of ['s', 'task', 'force']) if (c[k]) who[k] = c[k];
+  const call = (req, ms) => base.call(Object.assign({}, who, req), ms);
+  const sh = (cmd, timeout) => call({op:'exec', cmd, timeout: timeout || 30000}, (timeout || 30000) + 10000);
+  const helper = (req, timeout) => base.helper(req, timeout, who);
+  const perform = (db, assets, o) => again(db, assets, Object.assign({}, who, o));
   switch (c.op) {
     case 'hello': return call({op:'hello'});
+    case 'who': return call({op:'who'}, 15000);
+    case 'done': return call({op:'done'}, 30000);
     // How full the bridge is, and which files would go if everything older than {days} were cleaned.
     case 'storage':
     case 'clean': {
@@ -195,7 +204,7 @@ async function perform(db, assets, c) {
       if (hidden(c)) {
         // Screen commands in a raw shell (input, am start, monkey, screencap) go to the hidden screen too.
         const dv = await helper({cmd:'display'}, 20000);
-        if (dv && dv.ok && dv.display > 0) cmd = shPrelude(dv.display) + cmd;
+        if (dv && dv.ok && dv.display > 0) cmd = shPrelude(dv.display, String(c.s || '').replace(/[^A-Za-z0-9_-]/g, '')) + cmd;
       }
       const r = await call({op:'exec', cmd, timeout: c.timeout || 30000, max: c.max || 4194304}, (c.timeout || 30000) + 10000);
       return await bigText(assets, r);
@@ -231,11 +240,40 @@ async function perform(db, assets, c) {
   }
 }
 
+// The bridge keeps itself small: past LIMIT it drops its oldest files until KEEP is left. The last
+// screenshot, files that a waiting command needs and anything from the last two hours stay.
+const LIMIT = 700, KEEP = 450, MB = 1048576;
+let tidyAt = 0;
+async function tidy(db, assets) {
+  if (Date.now() - tidyAt < 10 * 60000) return;
+  tidyAt = Date.now();
+  try {
+    const {assets: all, usage} = await assets.list();
+    if (usage.bytes < LIMIT * MB && usage.files < usage.maxFiles * 0.8) return;
+    const keep = new Set();
+    const last = await db.doc('status/shot').get(); if (last.exists) keep.add(last.data().asset);
+    for (const st of ['new', 'running']) for (const d of (await db.collection('cmds').where('status', '==', st).get()).docs) if (d.data().asset) keep.add(d.data().asset);
+    let bytes = usage.bytes, files = usage.files, gone = 0;
+    const from = usage.bytes;
+    for (const a of all) { // oldest first
+      if (bytes <= KEEP * MB && files <= usage.maxFiles * 0.6) break;
+      if (keep.has(a.id)) continue;
+      if (Date.now() - Date.parse(a.createdAt) < 2 * 3600000) break;
+      try { await assets.delete(a.id); }
+      catch (e) { if (e && e.code === 'rate_limited') { await new Promise(r => setTimeout(r, 15000)); try { await assets.delete(a.id); } catch (e2) { break; } } else break; }
+      bytes -= a.sizeBytes; files--; gone++;
+    }
+    await db.doc('status/tidy').set({t:Date.now(), deleted:gone, freedMb:Math.round((from - bytes) / MB), mb:Math.round(bytes / MB)});
+  } catch (e) {}
+}
+
 // {once:true}: the sender marks its file as single-use, so it leaves the bridge once it is on the device.
 async function used(assets, c, r) {
   if (c.once === true && r.ok && !r.code) { try { r.removed = (await assets.delete(c.asset)).deleted; } catch (e) { r.removed = false; } }
   return r;
 }
+
+const again = (...a) => perform(...a);
 
 async function bigText(assets, r) {
   const out = r.out || '';
@@ -280,13 +318,17 @@ async function runBridge(db) {
     }
   } catch (e) {}
   setInterval(async () => { try { info = await call({op:'hello'}, 15000); } catch (e) {} beat(); }, 120000);
+  tidy(db, assets);
   const tell = (t, linked = true) => call({op:'status', text:t, linked}, 15000).catch(() => {});
   tell(info.shizuku === 'ok' ? 'connected' : 'connected, Shizuku not ready');
   setHead(true, T('طوّر متصل', 'Tawwar is connected'), T('الصفحة دي شغالة جوه تطبيق طوّر على الجهاز.', 'This page is running inside the Tawwar app on the device.'));
 
-  const seen = new Set(); const queue = []; let busy = false;
-  const pump = async () => {
-    if (busy) return; busy = true;
+  // One queue per session: a chat's commands run in order, and different chats run side by side.
+  const lanes = fastPipe && parseFloat(info.agent) >= 2.9;
+  const seen = new Set(), queues = {}, busy = {};
+  const pump = async lane => {
+    if (busy[lane]) return; busy[lane] = true;
+    const queue = queues[lane];
     while (queue.length) {
       queue.sort((a, b) => a.id < b.id ? -1 : 1);
       const d = queue.shift();
@@ -296,6 +338,7 @@ async function runBridge(db) {
       let r;
       try { r = await perform(db, assets, c); } catch (e) { r = {ok:false, error:String(e && e.message || e)}; }
       delete r.id; r.op = c.op; r.t = Date.now();
+      if (r.others && !c.s) r.note = 'Another chat is using this device. Add s:"<name>-<3 digits>" and task:"<what you do>" to every command: you then get your own hidden screen and queue. Use $HD for its display number in exec.';
       // result and "done" go out together; the next command starts right after
       await Promise.all([
         db.doc('results/' + d.id).set(r).catch(e => db.doc('results/' + d.id).set({ok:false, op:c.op, t:Date.now(), error:'result too big: ' + (e && e.message)}).catch(() => {})),
@@ -304,11 +347,16 @@ async function runBridge(db) {
       const label = opName(c.op) + (c.op === 'launch' && c.pkg ? ' ' + c.pkg : '') + (r.ok === false ? T(' (فشل)', ' (failed)') : '');
       call({op:'activity', text:label, install: c.op === 'install' && r.ok === true}, 15000).catch(() => {});
     }
-    busy = false;
+    busy[lane] = false;
+    tidy(db, assets);
   };
   db.collection('cmds').where('status', '==', 'new').onSnapshot(s => {
-    for (const d of s.docs) if (!seen.has(d.id)) { seen.add(d.id); queue.push(d); }
-    pump();
+    for (const d of s.docs) if (!seen.has(d.id)) {
+      seen.add(d.id);
+      const lane = lanes ? String(d.data().s || '') : '';
+      (queues[lane] = queues[lane] || []).push(d);
+    }
+    for (const lane in queues) pump(lane);
   }, e => { tell('lost: ' + (e && e.code), false); setHead(false, T('انقطع', 'Connection lost'), T('دوس «حدّث الصفحة» في طوّر.', 'Tawwar reconnects by itself.')); });
 }
 

@@ -19,6 +19,7 @@ import java.util.Iterator;
  *  tap {x,y} | swipe {x1,y1,x2,y2,ms} | key {key} | launch {pkg|url|component}
  *  wait {text|id, gone?, timeout} | sleep {ms} | run {steps:[...], tree?:true} | look (shot + tree)
  *  back | home | recents | enter are short for key; {op} or {do} is read as {cmd}
+ *  "s" names the session: each has its own hidden screen, and sessions work side by side
  *  click, type and scroll wait up to 3 s for their element ("wait" ms changes it, 0 = no waiting)
  *  any request: inline:true puts the JPEG in the reply as jpg_b64
  */
@@ -41,16 +42,24 @@ final class Engine {
 
     static int display(JSONObject q) throws Exception {
         Object d = q.opt("d");
-        if (d == null) return VD.vd != null ? VD.id() : 0;
+        VD v = VD.of(q.optString("s"));
+        if (d == null) return v.vd != null ? v.id() : 0;
         if ("v".equals(String.valueOf(d))) {
-            if (VD.vd == null) { int[] s = screen(); hidden(s[0], s[1], s[2]); } // the helper may have restarted: make the hidden screen again
-            return VD.id();
+            if (v.vd == null) { int[] s = screen(); hidden(v, s[0], s[1], s[2]); } // the helper may have restarted: make the hidden screen again
+            return v.id();
         }
         return q.optInt("d", 0);
     }
 
-    static synchronized JSONObject exec(JSONObject q) throws Exception {
-        Main.lastUse = System.currentTimeMillis();
+    static JSONObject exec(JSONObject q) throws Exception {
+        VD v = VD.of(q.optString("s"));
+        synchronized (v) { // in order within a session; other sessions do not wait
+            Main.lastUse = v.lastUse = System.currentTimeMillis();
+            try { return exec(q, v); } finally { v.lastUse = System.currentTimeMillis(); }
+        }
+    }
+
+    private static JSONObject exec(JSONObject q, VD v) throws Exception {
         String cmd = q.optString("cmd", q.optString("do", q.optString("op"))).trim();
         if (cmd.equals("back") || cmd.equals("home") || cmd.equals("enter") || cmd.equals("recents")) {
             q.put("key", cmd.equals("recents") ? "APP_SWITCH" : cmd);
@@ -59,22 +68,23 @@ final class Engine {
         JSONObject r = new JSONObject().put("ok", true).put("cmd", cmd);
         switch (cmd) {
             case "ping":
-                r.put("display", VD.id()).put("flags", VD.flagsUsed);
+                r.put("display", v.id()).put("flags", v.flagsUsed);
                 return r;
             case "display": {
                 int[] s = screen();
-                int id = hidden(q.optInt("w", s[0]), q.optInt("h", s[1]), q.optInt("dpi", s[2]));
-                return r.put("display", id).put("w", VD.w).put("h", VD.h).put("flags", VD.flagsUsed);
+                int id = hidden(v, q.optInt("w", s[0]), q.optInt("h", s[1]), q.optInt("dpi", s[2]));
+                return r.put("display", id).put("w", v.w).put("h", v.h).put("flags", v.flagsUsed);
             }
             case "close":
-                VD.close();
+                v.close();
                 return r;
             case "shot": {
                 int d = display(q);
-                String path = q.optString("path", Main.DIR + "/shot.jpg");
+                String path = q.optString("path", Main.DIR + "/shot" + (v.session.isEmpty() ? "" : "_" + v.session) + ".jpg");
                 if (d == 0) {
-                    sh("screencap -p " + Main.DIR + "/full.png", 20000);
-                    android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(Main.DIR + "/full.png");
+                    String full = Main.DIR + "/full" + v.session + ".png";
+                    sh("screencap -p " + full, 20000);
+                    android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(full);
                     int maxW = q.optInt("maxW", 1280);
                     if (b.getWidth() > maxW) b = android.graphics.Bitmap.createScaledBitmap(b, maxW, Math.round(b.getHeight() * (maxW / (float) b.getWidth())), true);
                     try (java.io.FileOutputStream fo = new java.io.FileOutputStream(path)) {
@@ -82,9 +92,9 @@ final class Engine {
                     }
                     return r.put("shot", path).put("w", b.getWidth()).put("h", b.getHeight()).put("display", 0);
                 }
-                VD.waitFrame(4000); // an app that is just opening
-                int[] wh = VD.shot(path, q.optInt("maxW", 0), q.optInt("q", 80));
-                return r.put("shot", path).put("w", wh[0]).put("h", wh[1]).put("display", d).put("fullW", VD.w).put("fullH", VD.h);
+                v.waitFrame(4000); // an app that is just opening
+                int[] wh = v.shot(path, q.optInt("maxW", 0), q.optInt("q", 80));
+                return r.put("shot", path).put("w", wh[0]).put("h", wh[1]).put("display", d).put("fullW", v.w).put("fullH", v.h);
             }
             case "look": {
                 // picture and element list in one go
@@ -177,6 +187,7 @@ final class Engine {
                 for (int i = 0; i < steps.length(); i++) {
                     JSONObject st = steps.getJSONObject(i);
                     if (!st.has("d") && q.has("d")) st.put("d", q.get("d"));
+                    st.put("s", v.session);
                     JSONObject sr;
                     try { sr = exec(st); } catch (Throwable t) { sr = new JSONObject().put("ok", false).put("error", String.valueOf(t)); }
                     sr.put("step", i);
@@ -187,7 +198,7 @@ final class Engine {
                 }
                 r.put("ok", ok).put("log", log);
                 if (q.optBoolean("tree", true)) {
-                    JSONObject tq = new JSONObject().put("cmd", "tree");
+                    JSONObject tq = new JSONObject().put("cmd", "tree").put("s", v.session);
                     if (q.has("d")) tq.put("d", q.get("d"));
                     try { r.put("out", exec(tq).optString("out")); } catch (Throwable ignored) {}
                 }
@@ -209,12 +220,10 @@ final class Engine {
 
     static String safe(String s) { return s.replaceAll("[^A-Za-z0-9._/$-]", ""); }
 
-    private static int imeFixed = -1;
-
     /** Makes (or reuses) the hidden screen; its keyboard never shows on the person's screen. */
-    static int hidden(int w, int h, int dpi) throws Exception {
-        int id = VD.ensure(w, h, dpi);
-        if (id != imeFixed) {
+    static int hidden(VD v, int w, int h, int dpi) throws Exception {
+        int id = v.ensure(w, h, dpi);
+        if (id != v.imeFixed) {
             try {
                 // IWindowManager.setDisplayImePolicy(id, DISPLAY_IME_POLICY_HIDE = 2), as scrcpy does
                 Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -225,7 +234,7 @@ final class Engine {
             } catch (Throwable t) {
                 Main.log("ime policy: " + t);
             }
-            imeFixed = id;
+            v.imeFixed = id;
         }
         return id;
     }

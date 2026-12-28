@@ -130,8 +130,9 @@ public class Main {
         Thread idle = new Thread(() -> {
             while (true) {
                 try { Thread.sleep(60000); } catch (InterruptedException ignored) {}
+                VD.closeIdle(20 * 60 * 1000L);
                 if (System.currentTimeMillis() - lastUse > 30 * 60 * 1000L) {
-                    VD.close();
+                    VD.closeAll();
                     System.exit(0);
                 }
             }

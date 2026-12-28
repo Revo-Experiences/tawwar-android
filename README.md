@@ -34,8 +34,11 @@ Tawwar gives Claude **ADB-shell rights on your device**, through Shizuku. That i
 - Build scripts download the Android SDK from Google.
 - Nothing is sent anywhere else. See [PRIVACY.md](PRIVACY.md).
 
+## Several chats at once
+Each chat gets its own hidden screen and queue, up to four, so they work side by side. An app that one chat is testing is held for it: another chat is told who has it, and waits.
+
 ## More than one Claude account
-Add each account's own bridge link under "Accounts" and sign each one in once. They all stay connected together, and their commands run one after another. Old WebView versions without profiles keep one account at a time.
+Add each account's own bridge link under "Accounts" and sign each one in once. They all stay connected together. Old WebView versions without profiles keep one account at a time.
 
 ## Languages
 Arabic and English. Tawwar follows the device's language, and a button in its tools row switches it.

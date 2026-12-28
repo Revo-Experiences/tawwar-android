@@ -16,7 +16,6 @@ import org.json.JSONObject;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,7 +24,7 @@ import java.util.Map;
 final class Ui {
     private static UiAutomation ua;
     private static HandlerThread thread;
-    private static final Map<Integer, List<AccessibilityNodeInfo>> last = new HashMap<>();
+    private static final Map<Integer, List<AccessibilityNodeInfo>> last = new java.util.concurrent.ConcurrentHashMap<>();
 
     static synchronized UiAutomation get() throws Exception {
         if (ua != null) return ua;

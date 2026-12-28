@@ -12,18 +12,34 @@ import java.util.concurrent.TimeUnit;
 /**
  * Keeps one helper process open through Shizuku ("Main pipe") and sends it one JSON line per
  * request. Starting a new process for every command cost about a second; this costs nothing.
+ * Every session has its own pipe, so a slow command of one does not hold up another.
  */
 final class HelperPipe {
+    private static final java.util.Map<String, HelperPipe> all = new java.util.concurrent.ConcurrentHashMap<>();
+
     private HelperPipe() {}
 
+    static JSONObject call(String session, JSONObject req, long timeoutMs) throws Exception {
+        return all.computeIfAbsent(session, k -> new HelperPipe()).call(req, timeoutMs);
+    }
+
+    static void closeAll() {
+        for (String k : all.keySet()) drop(k);
+    }
+
+    static void drop(String session) {
+        HelperPipe p = all.remove(session);
+        if (p != null) p.close();
+    }
+
     static final String JAR = "/data/local/tmp/tw/helper.jar";
-    private static Process proc;
-    private static OutputStream out;
-    private static LinkedBlockingQueue<String> lines;
-    private static long seq;
+    private volatile Process proc;
+    private OutputStream out;
+    private LinkedBlockingQueue<String> lines;
+    private long seq;
 
     /** Puts the helper that ships inside this app on the device, if this version is not there yet. */
-    private static void install() throws Exception {
+    private static synchronized void install() throws Exception {
         android.content.Context c = AgentService.instance;
         if (c == null) return;
         String ver = AgentService.VERSION, dir = "/data/local/tmp/tw";
@@ -42,7 +58,7 @@ final class HelperPipe {
         if (w.code != 0) throw new IllegalStateException("helper install failed: " + new String(w.err, StandardCharsets.UTF_8));
     }
 
-    private static void open() throws Exception {
+    private void open() throws Exception {
         if (!Shell.ready()) throw new IllegalStateException("shizuku_" + Shell.state());
         install();
         Process p = Shell.start("CLASSPATH=" + JAR + " exec app_process /system/bin dev.tawwar.helper.Main pipe");
@@ -68,7 +84,7 @@ final class HelperPipe {
         lines = q;
     }
 
-    static synchronized void close() {
+    private void close() {
         try { if (proc != null) proc.destroy(); } catch (Throwable ignored) {}
         proc = null;
         out = null;
@@ -76,7 +92,7 @@ final class HelperPipe {
     }
 
     /** Sends one request and waits for its reply. */
-    static synchronized JSONObject call(JSONObject req, long timeoutMs) throws Exception {
+    private synchronized JSONObject call(JSONObject req, long timeoutMs) throws Exception {
         for (int attempt = 0; attempt < 2; attempt++) {
             if (proc == null) open();
             String id = "p" + (++seq);
