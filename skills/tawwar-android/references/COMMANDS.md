@@ -50,7 +50,7 @@ Use the artifact db tools with the bridge's slug.
 - Commands stay `new` and `status/agent.t` stops: Tawwar notices within about 5 minutes and reconnects by itself. If it does not, ask the user once to tap «إعادة الاتصال» ("Reconnect").
 - `shizuku_not_running`: usual after a restart of the device. Tawwar shows one notification there; ask the user once to start Shizuku, then send the command again.
 - `timed out after … ms`: the command was stopped; `out` holds what it printed. Send a larger `timeout`.
-- `busy:true`: another chat is testing that app. The command was not run; wait for that chat.
+- `busy:true`: another project is testing that app. Not a fault: put yours on hold as SKILL.md says.
 - `all 4 hidden screens are in use`: wait for a session to finish. A named one closes after 20 quiet minutes.
 - App says «مفيش رد»: the signed-in account does not own that bridge.
 - `helper did not start`: `exec cat /data/local/tmp/tw/helper.log`. Some makers restrict hidden displays; if it can't be created, tell the user and ask before using their screen.

@@ -49,11 +49,30 @@ Other chats, from this or another account, may be working on the same device. Ev
 1. **Name yours before the first command:** the app's name plus three random digits, such as `notes-482`. Put `s:"notes-482"` and `task:"testing the save button"` in **every** command. You then have your own hidden screen and your own queue: a slow command elsewhere does not hold you up.
 2. **Look first:** send `{op:"who", s}`. It lists the other sessions, their task, the apps they hold and when they last did something.
 3. **An app can be open for one session only.** The first to `launch` it holds it, until `done` or 10 quiet minutes. Your command then answers `busy:true` with `by`, and is not run.
-   - Your own test is paused, not failed. Tell the user once which chat it waits for, go on with work that needs no device, and look again with `who` every few minutes.
+   - Your own test is paused, not failed: see the signs below.
    - Never work around it by stopping or reinstalling that app. `force:true` takes the app over: only when the user says so.
 4. **`others` in an answer** means someone else is active now. Do not restart the device, Shizuku or Tawwar, install a new Tawwar, or change system settings until `who` is empty.
 5. In `exec`, `$HD` is your display's number. Never look for a display yourself with `dumpsys display`: you could get another chat's.
 6. **When you finish or pause for long:** `{op:"done", s}`. It closes your screen and frees your apps.
+
+### Signs that Tawwar is busy with another project
+None of these is a fault. Do not repair, reinstall, restart or retry in a loop: put your project on hold.
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `busy:true` with `app` and `by` | another chat is testing that same app; your command was **not** run | hold |
+| `all 4 hidden screens are in use` | four projects are testing now | hold |
+| `others` in an answer that has `ok:true` | another project is active, and yours is fine | carry on in your own session |
+| `note: Another chat is using this device` | your commands have no session name | add `s` and `task`, then carry on |
+| your command stays `new` while another one in `cmds` is `running` | same session name, or Tawwar older than 2.9: one queue for everybody | hold |
+| your command stays `new` and nothing is `running` | not another project: the device is offline | see Problems in `references/COMMANDS.md` |
+
+**On hold means:**
+1. Tell the user once, in their language: "Your project X is waiting: Tawwar is working on Y (its task). I will go on when it finishes."
+2. Do the work that needs no device: code, build, review.
+3. Send `who` every 3 to 5 minutes. If you can schedule a message to yourself, use that instead of sitting in the chat.
+4. When the app is no longer in anyone's `apps`, send the held command again and go on by yourself; the user does not have to ask.
+5. Still busy after 30 minutes: tell the user who holds it and let them choose. Only they can say `force:true`.
 
 There are at most 4 hidden screens. This needs Tawwar 2.9 (`agent` in `status/agent`); with an older one there is one queue and one screen for everybody, so let only one chat test at a time.
 
