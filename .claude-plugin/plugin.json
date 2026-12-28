@@ -1,10 +1,11 @@
 {
   "name": "tawwar-android",
   "displayName": "Tawwar for Android",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Build, install and test Android apps on your own phone or tablet from a Claude chat, on a hidden screen, through the Tawwar app and a private bridge page in your own account.",
   "author": {
-    "name": "Tawwar"
+    "name": "Tawwar",
+    "url": "https://github.com/Revo-Experiences/tawwar-android"
   },
   "license": "MIT",
   "keywords": [
@@ -12,5 +13,8 @@
     "shizuku",
     "testing",
     "arabic"
-  ]
+  ],
+  "icon": ".claude-plugin/icon.png",
+  "homepage": "https://github.com/Revo-Experiences/tawwar-android",
+  "repository": "https://github.com/Revo-Experiences/tawwar-android"
 }

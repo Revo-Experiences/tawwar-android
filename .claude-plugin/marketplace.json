@@ -1,7 +1,14 @@
 {
   "name": "tawwar",
-  "owner": { "name": "Tawwar" },
+  "owner": {
+    "name": "Tawwar"
+  },
   "plugins": [
-    { "name": "tawwar-android", "source": "./", "description": "Build and test Android apps on your own device from Claude (beta)." }
-  ]
+    {
+      "name": "tawwar-android",
+      "source": "./",
+      "description": "Build and test Android apps on your own device from Claude (beta)."
+    }
+  ],
+  "description": "Tawwar: build and test Android apps on your own device from Claude."
 }

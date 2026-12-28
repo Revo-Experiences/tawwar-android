@@ -64,6 +64,7 @@ Just talk to Claude in the chat, for example:
 - `tawwar.apk` opens your bridge page on claude.ai and runs the commands you or Claude put there, through Shizuku.
 - It installs `helper.jar` in `/data/local/tmp/tw`. The helper makes the hidden screen, reads screen elements, and taps and types.
 - While idle, it checks the bridge about every 15 minutes, and it stops itself after an hour without use, unless the device is charging.
+- `tawwar.apk` and `helper.jar` are built from the source in this repository; [Build Tawwar yourself](#build-tawwar-yourself) shows how. Claude gives you the APK to install by hand; adding the plugin installs nothing on your device.
 - Build scripts download the Android SDK from Google.
 - Nothing is sent anywhere else. See [PRIVACY.md](PRIVACY.md).
 
@@ -86,6 +87,9 @@ bash scripts/new_key.sh
 bash scripts/build_helper.sh "$PWD/helper" "$PWD/tawwar/assets/helper.jar"
 bash scripts/build.sh tawwar tawwar.apk
 ```
+
+## Help and security reports
+Open an [issue](https://github.com/Revo-Experiences/tawwar-android/issues). Do not post your bridge link in it.
 
 ## License
 MIT for this project's code. Bundled libraries: [THIRD_PARTY.md](THIRD_PARTY.md). Not affiliated with Anthropic, Google or Shizuku.

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1
+- Icon, clearer install steps, and guides in English and Arabic
+
 ## 0.5.0 (Tawwar 2.9.0)
 - Several chats at once: each has its own hidden screen and queue, sees who else is working, and cannot take an app that another chat is testing
 - The bridge cleans itself: past 700 MB, the oldest files go until 450 MB is left
