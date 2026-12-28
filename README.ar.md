@@ -22,7 +22,7 @@
 
 ## التركيب (مرة واحدة)
 1. **ضيف السكيل لـ Claude**، بطريقة من دول:
-   - تطبيق Claude: اختار Plugins، بعدها Add، بعدها Add marketplace، وحط رابط المستودع ده
+   - Claude: افتح [claude.ai/plugins](https://claude.ai/plugins) من المتصفح (تطبيق أندرويد مفيهوش صفحة Plugins). دوس Add، بعدها Add marketplace، بعدها Add from a repository. الصق `https://github.com/Revo-Experiences/tawwar-android` ودوس Sync. بعدها دوّر على Tawwar for Android ودوس Add.
    - Claude Code: اكتب الأمرين دول:
 
 </div>

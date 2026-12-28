@@ -21,7 +21,7 @@ Tawwar gives Claude **ADB-shell rights on your device**, through Shizuku. That i
 
 ## Set up (once)
 1. **Add the skill to Claude**, in one of these ways:
-   - Claude app: Plugins > Add > Add marketplace, with this repository's address
+   - Claude: open [claude.ai/plugins](https://claude.ai/plugins) in a browser (the Android app has no Plugins page). Tap Add > Add marketplace > Add from a repository, paste `https://github.com/Revo-Experiences/tawwar-android`, and tap Sync. Then find "Tawwar for Android" and tap Add. It works in the app afterwards.
    - Claude Code: `/plugin marketplace add Revo-Experiences/tawwar-android`, then `/plugin install tawwar-android@tawwar`
    - Or upload the `skills/tawwar-android` folder, zipped, as a skill
 2. **Tell Claude:** "Set up Tawwar on my device". It makes your private bridge and gives you `tawwar.apk` and the bridge link.
