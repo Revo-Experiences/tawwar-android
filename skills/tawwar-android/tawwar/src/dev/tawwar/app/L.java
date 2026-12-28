@@ -51,6 +51,8 @@ final class L {
         t("رسايل Claude", "Messages from Claude");
         t("لما Claude يخلص تطبيق أو يحتاجك", "When Claude finishes an app or needs you");
         t("واقف", "Stopped");
+        t("Shizuku واقف", "Shizuku has stopped");
+        t("Claude محتاج الجهاز. دوس هنا وشغّل Shizuku", "Claude needs this device. Tap here and start Shizuku");
         t("طوّر شغال", "Tawwar is running");
         t("هيقفل لوحده لما يخلص. تقدر تسحب الإشعار ده", "It stops by itself when done. You can swipe this away");
         t("الدخول بجوجل أو أبل مش بيشتغل هنا. انزل تحت واختار الدخول بالإيميل.", "Google and Apple sign-in don't work here. Scroll down and use your email.");

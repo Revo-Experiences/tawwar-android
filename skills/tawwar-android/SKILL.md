@@ -47,6 +47,11 @@ The app has Arabic and English: name its buttons in the language the user sees. 
 ## Several accounts
 Each Claude account needs its own bridge for the device. All signed-in accounts stay connected at the same time and share one command queue: the user never has to switch. Another chat or account may be testing on the same hidden screen, so give command ids random last digits, and look at the newest `cmds` before a long test.
 
+## Storage
+The bridge holds 1 GB. APKs and screenshots fill it, and then nothing can be uploaded.
+- Send files with `once:true`: they leave the bridge once they are on the device.
+- Run `storage` at the start of a long job. Above about 80%, tell the user how much `clean` would free and run it only after they agree: deleted files do not come back.
+
 ## Rules
 - Test only on the hidden screen (`d:"v"`). Use the user's own screen only when they ask.
 - Never launch an app that the user has open: it would move off their screen. Check `topResumedActivity` first.

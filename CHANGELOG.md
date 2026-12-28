@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 (Tawwar 2.8.0)
+Fixes for what went wrong in 1,859 real commands:
+- `click`, `type` and `scroll` wait up to 3 seconds for their element, and when it is not there they say what is on the screen (over 40% of all failures)
+- When Shizuku has stopped, the device shows one notification that opens it
+- The first screenshot waits until the app has drawn something
+- A shell command that runs out of time is now reported as failed; before, it said `ok`
+- The bridge no longer fills up: single-use files (`once`), and `storage` and `clean` to see and free space
+- `back`, `home`, `enter` and `recents`, and clearer messages for a wrong command
+
 ## 0.3.0 (Tawwar 2.7.0)
 - Several Claude accounts, each with its own bridge and its own remembered sign-in, all connected at the same time: no switching
 - Accounts screen with names; a wrong sign-in can be replaced without touching the other accounts

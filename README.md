@@ -2,7 +2,7 @@
 
 Ask Claude for an Android app, and it builds it, installs it on **your own** phone or tablet, and tests it on a hidden screen while you keep using the device.
 
-> **Beta.** Tested on one device so far: Lenovo Idea Tab 5G, Android 16. It is meant for Android 11 and later, but other makers may block the hidden screen. Reports are welcome in Issues.
+> **Beta.** Used daily for 5 days on one device, a Lenovo Idea Tab 5G with Android 16: 1,859 commands, 96% succeeded. It is meant for Android 11 and later, but no other device has been tried, and some makers may block the hidden screen. Reports are welcome in Issues.
 
 ## Read this first
 Tawwar gives Claude **ADB-shell rights on your device**, through Shizuku. That is enough to install and remove apps, read the screen, and tap and type.
@@ -10,6 +10,7 @@ Tawwar gives Claude **ADB-shell rights on your device**, through Shizuku. That i
 - Whoever owns the bridge page controls the device. Only paste a link to a bridge that **you** made in **your own** account.
 - Never share your bridge page.
 - One bridge per device.
+- After each restart of the device, Shizuku has to be started again. Tawwar tells you when Claude is waiting for it.
 - To stop: tap "Stop" («وقّف») in Tawwar, or stop Shizuku.
 
 ## What you need

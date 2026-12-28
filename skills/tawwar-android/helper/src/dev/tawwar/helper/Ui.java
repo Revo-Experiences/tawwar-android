@@ -135,7 +135,7 @@ final class Ui {
 
     /** Finds an element by "i" (index in the last tree), "id", or "text" (text, description or hint). */
     static AccessibilityNodeInfo find(int display, JSONObject q) throws Exception {
-        if (q.has("i")) {
+        if (!q.isNull("i")) {
             List<AccessibilityNodeInfo> l = last.get(display);
             int i = q.getInt("i");
             if (l != null && i >= 0 && i < l.size()) {
@@ -166,6 +166,33 @@ final class Ui {
         }
         if (partial != null) return partial;
         throw new IllegalStateException("not found: " + q);
+    }
+
+    /** Like find, but gives a screen that is still loading some time. Says what was on it when nothing turns up. */
+    static AccessibilityNodeInfo await(int display, JSONObject q, long ms) throws Exception {
+        long until = System.currentTimeMillis() + Math.min(ms, 60000);
+        while (true) {
+            try {
+                return find(display, q);
+            } catch (IllegalStateException e) {
+                if (!q.isNull("i")) throw e; // a number from an old list never comes back
+                if (System.currentTimeMillis() >= until) throw new IllegalStateException(e.getMessage() + ". " + seen(display));
+            }
+            Thread.sleep(250);
+        }
+    }
+
+    /** The names on the screen, in short. */
+    private static String seen(int display) throws Exception {
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        for (AccessibilityNodeInfo n : nodes(display)) {
+            String t = s(n.getText());
+            if (t.isEmpty()) t = s(n.getContentDescription());
+            if (t.isEmpty()) t = s(n.getHintText());
+            if (!t.isEmpty()) names.add(t.length() > 40 ? t.substring(0, 37) + "..." : t);
+            if (names.size() >= 25) break;
+        }
+        return names.isEmpty() ? "The screen names no elements: launch the app first, or use shot and tap" : "On screen: " + String.join(" | ", names);
     }
 
     static Rect bounds(AccessibilityNodeInfo n) {

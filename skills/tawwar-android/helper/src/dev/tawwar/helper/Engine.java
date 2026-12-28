@@ -18,6 +18,8 @@ import java.util.Iterator;
  *  click {i|text|id} | type {text, into:{i|text|id|edit:true}} | scroll {dir:"down"|"up", i?}
  *  tap {x,y} | swipe {x1,y1,x2,y2,ms} | key {key} | launch {pkg|url|component}
  *  wait {text|id, gone?, timeout} | sleep {ms} | run {steps:[...], tree?:true} | look (shot + tree)
+ *  back | home | recents | enter are short for key; {op} or {do} is read as {cmd}
+ *  click, type and scroll wait up to 3 s for their element ("wait" ms changes it, 0 = no waiting)
  *  any request: inline:true puts the JPEG in the reply as jpg_b64
  */
 final class Engine {
@@ -49,7 +51,11 @@ final class Engine {
 
     static synchronized JSONObject exec(JSONObject q) throws Exception {
         Main.lastUse = System.currentTimeMillis();
-        String cmd = q.optString("cmd");
+        String cmd = q.optString("cmd", q.optString("do", q.optString("op"))).trim();
+        if (cmd.equals("back") || cmd.equals("home") || cmd.equals("enter") || cmd.equals("recents")) {
+            q.put("key", cmd.equals("recents") ? "APP_SWITCH" : cmd);
+            cmd = "key";
+        }
         JSONObject r = new JSONObject().put("ok", true).put("cmd", cmd);
         switch (cmd) {
             case "ping":
@@ -76,6 +82,7 @@ final class Engine {
                     }
                     return r.put("shot", path).put("w", b.getWidth()).put("h", b.getHeight()).put("display", 0);
                 }
+                VD.waitFrame(4000); // an app that is just opening
                 int[] wh = VD.shot(path, q.optInt("maxW", 0), q.optInt("q", 80));
                 return r.put("shot", path).put("w", wh[0]).put("h", wh[1]).put("display", d).put("fullW", VD.w).put("fullH", VD.h);
             }
@@ -92,21 +99,21 @@ final class Engine {
             }
             case "click": {
                 int d = display(q);
-                AccessibilityNodeInfo n = Ui.find(d, q);
+                AccessibilityNodeInfo n = Ui.await(d, q, q.optLong("wait", 3000));
                 return r.put("did", Ui.click(d, n)).put("target", label(n));
             }
             case "type": {
                 int d = display(q);
                 JSONObject into = q.optJSONObject("into");
                 if (into == null) into = new JSONObject().put("edit", true);
-                if (!into.has("edit") && !into.has("i")) into.put("edit", true);
-                AccessibilityNodeInfo n = Ui.find(d, into);
+                if (!into.has("edit") && into.isNull("i")) into.put("edit", true);
+                AccessibilityNodeInfo n = Ui.await(d, into, q.optLong("wait", 3000));
                 boolean ok = Ui.setText(n, q.optString("text"));
                 return r.put("ok", ok).put("target", label(n));
             }
             case "scroll": {
                 int d = display(q);
-                AccessibilityNodeInfo n = (q.has("i") || q.has("text") || q.has("id")) ? Ui.find(d, q) : Ui.firstScrollable(d);
+                AccessibilityNodeInfo n = (!q.isNull("i") || q.has("text") || q.has("id")) ? Ui.await(d, q, q.optLong("wait", 3000)) : Ui.firstScrollable(d);
                 if (n == null) throw new IllegalStateException("nothing scrollable");
                 return r.put("ok", Ui.scroll(n, !"up".equals(q.optString("dir", "down"))));
             }
@@ -188,7 +195,8 @@ final class Engine {
             }
             default:
                 if (cmd.startsWith("web.")) return Web.exec(cmd, q, r);
-                return r.put("ok", false).put("error", "unknown cmd " + cmd);
+                return r.put("ok", false).put("error", (cmd.isEmpty() ? "no cmd" : "unknown cmd " + cmd)
+                        + "; use one of: display close shot tree look click type scroll tap swipe key back home enter launch wait sleep run");
         }
     }
 

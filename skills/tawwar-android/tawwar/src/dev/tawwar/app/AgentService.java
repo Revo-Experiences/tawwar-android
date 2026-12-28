@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
  * own origin can talk to this service.
  */
 public class AgentService extends Service {
-    static final String VERSION = "2.7.0";
+    static final String VERSION = "2.8.0";
     static String NO_BRIDGE = L.s("دوس «رابط الجسر» والصق الرابط بتاعك");
     static final String ACTION_STOP = "dev.tawwar.app.STOP";
     static final String CH = "link";          // the connection notice: silent, can be swiped or turned off
@@ -542,12 +542,22 @@ public class AgentService extends Service {
                 res = handle(req);
             } catch (Throwable t) {
                 res = new JSONObject();
+                if (String.valueOf(t).contains("shizuku_not_running")) askShizuku();
                 try { res.put("ok", false); res.put("error", String.valueOf(t)); } catch (Exception ignored) {}
             }
             try { res.put("id", req.opt("id")); } catch (Exception ignored) {}
             String out = res.toString();
             main.post(() -> { try { reply.postMessage(out); } catch (Exception ignored) {} });
         });
+    }
+
+    private volatile boolean asked;
+
+    /** Claude needs the device but Shizuku has stopped, as after a restart: says so once, and a tap opens Shizuku. */
+    private void askShizuku() {
+        if (asked) return;
+        asked = true;
+        main.post(() -> message(L.s("Shizuku واقف"), L.s("Claude محتاج الجهاز. دوس هنا وشغّل Shizuku"), Shell.SHIZUKU_PKG));
     }
 
     private JSONObject handle(JSONObject q) throws Exception {
@@ -559,7 +569,9 @@ public class AgentService extends Service {
                 r.put("ok", true);
                 r.put("agent", VERSION);
                 r.put("lang", L.en ? "en" : "ar");
-                r.put("shizuku", Shell.state());
+                String sz = Shell.state();
+                if ("ok".equals(sz)) asked = false;
+                r.put("shizuku", sz);
                 r.put("model", Build.MODEL);
                 r.put("android", Build.VERSION.RELEASE);
                 r.put("sdk", Build.VERSION.SDK_INT);
@@ -581,7 +593,8 @@ public class AgentService extends Service {
                 byte[] in = q.has("stdin_b64") ? Base64.decode(q.getString("stdin_b64"), Base64.DEFAULT) : null;
                 Shell.Result x = Shell.exec(q.getString("cmd"), in, q.optLong("timeout", 30000),
                         q.optInt("max", 4 * 1024 * 1024));
-                r.put("ok", true);
+                r.put("ok", !x.timedOut);
+                if (x.timedOut) r.put("error", "timed out after " + q.optLong("timeout", 30000) + " ms; the output so far is in out");
                 r.put("code", x.code);
                 if (q.optBoolean("bin")) r.put("out_b64", Base64.encodeToString(x.out, Base64.NO_WRAP));
                 else r.put("out", new String(x.out, StandardCharsets.UTF_8));

@@ -74,7 +74,7 @@ const words = () => {
   if (!$('shot').src) $('shotMeta').textContent = T('لسه مفيش.', 'None yet.');
 };
 const setHead = (ok, title, sub) => { document.body.classList.toggle('ok', ok); $('state').firstChild.textContent = title; $('sub').textContent = sub; };
-const OPS = {shot:['سكرين شوت','Screenshot'], exec:['أمر','Shell command'], ui:['قراءة الشاشة','Read screen'], tap:['لمسة','Tap'], swipe:['سحب','Swipe'], text:['كتابة','Type'], key:['زر','Key'], launch:['فتح تطبيق','Open app'], install:['تثبيت تطبيق','Install app'], logcat:['سجل الأعطال','Error log'], hello:['سلام','Hello'], notify:['إشعار','Notification'], crash:['سجل قفل طوّر','Tawwar crash log'], push:['نقل ملف','Copy file'], h:['تحكم ذكي','Smart control']};
+const OPS = {shot:['سكرين شوت','Screenshot'], exec:['أمر','Shell command'], ui:['قراءة الشاشة','Read screen'], tap:['لمسة','Tap'], swipe:['سحب','Swipe'], text:['كتابة','Type'], key:['زر','Key'], launch:['فتح تطبيق','Open app'], install:['تثبيت تطبيق','Install app'], logcat:['سجل الأعطال','Error log'], hello:['سلام','Hello'], notify:['إشعار','Notification'], crash:['سجل قفل طوّر','Tawwar crash log'], push:['نقل ملف','Copy file'], storage:['مساحة الجسر','Bridge storage'], clean:['تنضيف الجسر','Clean the bridge'], h:['تحكم ذكي','Smart control']};
 const opName = op => OPS[op] ? OPS[op][EN ? 1 : 0] : op;
 
 // ---------- talking to the native agent ----------
@@ -134,6 +134,21 @@ function compactUi(xml) {
 async function perform(db, assets, c) {
   switch (c.op) {
     case 'hello': return call({op:'hello'});
+    // How full the bridge is, and which files would go if everything older than {days} were cleaned.
+    case 'storage':
+    case 'clean': {
+      const {assets: all, usage} = await assets.list();
+      const days = c.days == null ? 2 : Number(c.days);
+      if (!(days >= 0)) return {ok:false, error:'bad days'};
+      const last = await db.doc('status/shot').get(), keep = last.exists ? last.data().asset : '';
+      const old = all.filter(a => a.id !== keep && Date.now() - Date.parse(a.createdAt) > days * 864e5);
+      const mb = n => Math.round(n / 104857.6) / 10, sum = l => l.reduce((n, a) => n + a.sizeBytes, 0);
+      const r = {ok:true, files:usage.files, mb:mb(usage.bytes), maxMb:mb(usage.maxBytes), days, oldFiles:old.length, oldMb:mb(sum(old))};
+      if (c.op === 'storage') return r;
+      let gone = 0, freed = 0;
+      for (const a of old) { try { await assets.delete(a.id); gone++; freed += a.sizeBytes; } catch (e) { r.error = String(e && (e.code || e.message) || e); break; } }
+      return Object.assign(r, {ok:!r.error, deleted:gone, freedMb:mb(freed)});
+    }
     case 'hp_reset': return fastPipe ? call({op:'hp_reset'}, 15000) : {ok:true, note:'no pipe in this Tawwar version'};
     case 'push': {
       // put an uploaded file (stored as base64 text) at a path on the tablet
@@ -141,7 +156,7 @@ async function perform(db, assets, c) {
       if (!res.ok) return {ok:false, error:'asset fetch ' + res.status};
       const path = String(c.path);
       const dir = path.replace(/\/[^\/]*$/, '');
-      return call({op:'exec', cmd:'mkdir -p ' + q(dir) + ' && cat > ' + q(path) + ' && ls -l ' + q(path), stdin_b64:(await res.text()).trim(), timeout:60000}, 90000);
+      return used(assets, c, await call({op:'exec', cmd:'mkdir -p ' + q(dir) + ' && cat > ' + q(path) + ' && ls -l ' + q(path), stdin_b64:(await res.text()).trim(), timeout:60000}, 90000));
     }
     case 'h': {
       const r = await helper(c.req || {}, c.timeout);
@@ -210,10 +225,16 @@ async function perform(db, assets, c) {
     case 'install': {
       const res = await fetch('/_blob/' + encodeURIComponent(c.asset));
       if (!res.ok) return {ok:false, error:'asset fetch ' + res.status};
-      return call({op:'install', b64:(await res.text()).trim()}, 240000);
+      return used(assets, c, await call({op:'install', b64:(await res.text()).trim()}, 240000));
     }
     default: return {ok:false, error:'unknown op ' + c.op};
   }
+}
+
+// {once:true}: the sender marks its file as single-use, so it leaves the bridge once it is on the device.
+async function used(assets, c, r) {
+  if (c.once === true && r.ok && !r.code) { try { r.removed = (await assets.delete(c.asset)).deleted; } catch (e) { r.removed = false; } }
+  return r;
 }
 
 async function bigText(assets, r) {

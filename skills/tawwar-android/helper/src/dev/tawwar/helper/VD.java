@@ -84,6 +84,15 @@ final class VD {
         if (ht != null) { ht.quitSafely(); ht = null; }
     }
 
+    /** A screen that has just opened needs a moment for its first picture. */
+    static void waitFrame(long ms) throws InterruptedException {
+        long until = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < until) {
+            synchronized (lock) { if (held != null || lastBmp != null) return; }
+            Thread.sleep(100);
+        }
+    }
+
     /** Writes the latest frame of the hidden screen as a JPEG; returns {w,h}. */
     static int[] shot(String path, int maxW, int quality) throws Exception {
         Bitmap bmp;
@@ -99,7 +108,7 @@ final class VD {
             }
             bmp = lastBmp;
         }
-        if (bmp == null) throw new IllegalStateException("the hidden screen has not drawn anything yet");
+        if (bmp == null) throw new IllegalStateException("the hidden screen is empty: launch an app on it first");
         Bitmap out = bmp;
         if (maxW > 0 && bmp.getWidth() > maxW) {
             out = Bitmap.createScaledBitmap(bmp, maxW, Math.round(bmp.getHeight() * (maxW / (float) bmp.getWidth())), true);

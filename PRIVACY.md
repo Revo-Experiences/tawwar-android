@@ -8,6 +8,6 @@ Tawwar has no server, no analytics and no ads. Its authors receive nothing from 
 
 **On the device.** Tawwar keeps your claude.ai sign-in in its own private browser storage, your recent bridge links, and simple counters. It never sees your password.
 
-**How long.** Data on the bridge stays until you delete it or delete the artifact. Uninstalling Tawwar removes what it keeps on the device, except its helper file in `/data/local/tmp/tw`.
+**How long.** Data on the bridge stays until you delete it or delete the artifact. You can ask Claude to clean old screenshots and files. Uninstalling Tawwar removes what it keeps on the device, except its helper file in `/data/local/tmp/tw`.
 
 Anthropic handles what is stored in your Claude account under its own privacy policy.
