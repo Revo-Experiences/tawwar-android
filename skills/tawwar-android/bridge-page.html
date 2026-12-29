@@ -299,13 +299,16 @@ async function runCheck(db) {
   call({op: want ? 'wake' : 'sleep'}, 10000).catch(() => {});
 }
 
+// 2.10 is newer than 2.9: compare the parts, not the decimal number.
+const atLeast = (v, a, b) => { const p = String(v || '0').split('.').map(Number); return p[0] > a || p[0] === a && (p[1] || 0) >= b; };
+
 async function runBridge(db) {
   const assets = await window.claude.use('assets');
   try { const w = await db.doc('wake/req').get(); if (w.exists && !w.data().done) await db.doc('wake/req').update({done:true, doneAt:Date.now()}); } catch (e) {}
   let info = {};
   try { info = await call({op:'hello'}, 15000); } catch (e) {}
   if (info.lang) { EN = info.lang === 'en'; words(); }
-  fastPipe = parseFloat(info.agent || '0') >= 2.2;
+  fastPipe = atLeast(info.agent, 2, 2);
   const beat = () => db.doc('status/agent').set({state:'online', t:Date.now(), agent:info.agent || '', shizuku:info.shizuku || '', model:info.model || '', android:info.android || '', sdk:info.sdk || 0}).catch(() => {});
   await beat();
   // A command cut off by a restart (usually Tawwar updating itself) is closed, never re-run.
@@ -324,7 +327,7 @@ async function runBridge(db) {
   setHead(true, T('طوّر متصل', 'Tawwar is connected'), T('الصفحة دي شغالة جوه تطبيق طوّر على الجهاز.', 'This page is running inside the Tawwar app on the device.'));
 
   // One queue per session: a chat's commands run in order, and different chats run side by side.
-  const lanes = fastPipe && parseFloat(info.agent) >= 2.9;
+  const lanes = atLeast(info.agent, 2, 9);
   const seen = new Set(), queues = {}, busy = {};
   const pump = async lane => {
     if (busy[lane]) return; busy[lane] = true;

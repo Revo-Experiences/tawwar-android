@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.2
+- The bridge page compares version numbers correctly, so Tawwar 2.10 and later keep the fast connection and separate queues
+
 ## 0.5.1
 - Icon, clearer install steps, and guides in English and Arabic
 
